@@ -35,10 +35,13 @@ Testing is only on a local server, launched with -insecure -console.
 - Still untested for milestone 5 are `ds_plugins reload HelloPlugin`, the remote
   client check (no second client available), coverage of all four convar types
   and a throwing `Load`. See [the server checklist](PLUGINS.md#milestone-5-server-checks).
-- Native command diagnostics added, awaiting in-game verification. After a full
-  restart with the diagnostic build and HelloPlugin, run `map dota`, then
-  `ds_hello "Dota server"`. Record the command log including slot, target,
-  argc and outcome, or note if no line appears. Caller checks are unchanged.
+- At `6e92367`, `ds_hello "Dota server"` and `ds_hello Light` were silent with
+  HelloPlugin loaded. At `6a38a3a`, the listen-server host console on `map dota`
+  confirmed the cause with `Command ds_hello slot=0 target=0 argc=2: rejected: slot`.
+- The native fix accepts only (-1, CT_NO_TARGET) and (0, 0) as (slot, target).
+  Both dispatch as slot -1, preserving the managed API, ABI 3 and `Caller.IsServer`.
+  Only rejections are logged. In-game verification is pending. After restarting
+  with the new build and HelloPlugin, run `map dota` and check both greetings.
 - Roadmap: docs/ROADMAP.md. Project rules: AGENTS.md.
 
 ## History
@@ -77,9 +80,10 @@ searchable. Native ownership records last only until DLL unload. An ABI
 mismatch in the game can crash the process despite exception handling.
 
 ## Open issues
-- At `6e92367`, both `ds_hello "Dota server"` and `ds_hello Light` printed
-  nothing with HelloPlugin loaded. A listen-server slot or target mismatch
-  could explain this. The cause is unconfirmed.
+- Treating slot 0 with target 0 as the server console assumes a listen server.
+  On a dedicated server slot 0 may be a remote player. It is unverified whether
+  the engine forwards client commands registered without `FCVAR_CLIENT_CAN_EXECUTE`.
+  Resolve before any dedicated or multiplayer use.
 - At `6e92367`, after `meta unload dotasharp` and
   `meta load addons/dotasharp/bin/win64/dotasharp`, HelloPlugin failed to load
   with `ds_greeting: Engine console name already exists`. This remains unresolved.

@@ -93,11 +93,14 @@ Names match `[A-Za-z_][A-Za-z0-9_]{0,62}` and are case insensitive. Use a
 plugin prefix. Duplicate names across commands and variables throw
 InvalidOperationException. Invalid names throw ArgumentException.
 
-Commands omit client execution flags. Only slot -1 and CT_NO_TARGET are
-accepted as server context. The SDK describes an invalid slot and a target,
-without an authenticated origin. A listen server may supply a local slot or
-split-screen target and be rejected. Client and ambiguous contexts are
-discarded before plugin code. Do not use this as authentication.
+Commands accept only slot -1 with `CT_NO_TARGET` or slot 0 with target 0
+(the observed listen-server host console). Both reach managed code as slot -1
+with `Caller.IsServer` true. Other combinations are logged and rejected.
+
+Use this only on a local listen server. Slot 0 may belong to a remote player
+on a dedicated server. Whether the engine forwards client commands registered
+without `FCVAR_CLIENT_CAN_EXECUTE` is unverified. Do not rely on
+`Caller.IsServer` for authentication.
 
 `IConVar<T>.Value` reads and writes bool, int, finite float or string.
 Changes made through the console also raise ValueChanged on the main thread.

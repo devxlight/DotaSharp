@@ -49,14 +49,15 @@ static void Command(const CCommandContext &context, const CCommand &args) noexce
     };
 
     if (GetCurrentThreadId() != mainThread) return log("rejected: wrong thread");
-    if (slot != -1) return log("rejected: slot");
-    if (target != CT_NO_TARGET) return log("rejected: target");
+    // Slot 0 assumes a listen-server host and may be remote on a dedicated server.
+    if (slot != -1 && slot != 0) return log("rejected: slot");
+    if (target != (slot == -1 ? CT_NO_TARGET : CT_FIRST_SPLITSCREEN_CLIENT))
+        return log("rejected: target");
     if (argc < 1) return log("rejected: missing command name");
     auto it = entries.find(name);
     if (it == entries.end() || it->second.kind) return log("rejected: unknown entry");
     if (!it->second.dispatch) return log("rejected: no dispatch");
 
-    log("accepted and dispatched");
     it->second.dispatch(it->first.c_str(), -1, argc, args.ArgV());
 }
 
