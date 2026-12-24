@@ -1,0 +1,138 @@
+#include "hosting.h"
+#include <windows.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <nethost.h>
+#include <hostfxr.h>
+#include <coreclr_delegates.h>
+
+extern "C" IMAGE_DOS_HEADER __ImageBase;
+
+namespace hosting
+{
+namespace
+{
+    struct NativeApi
+    {
+        uint32_t version;
+        uint32_t size;
+        Log log;
+    };
+    static_assert(sizeof(NativeApi) == 16);
+    using Initialize = int (*)(const NativeApi *);
+    using Shutdown = int (*)();
+    Shutdown shutdownCore = nullptr;
+    char status[256] = "inactive";
+
+    struct Module
+    {
+        HMODULE handle;
+        ~Module() { if (handle) FreeLibrary(handle); }
+
+        template<typename T>
+        T Get(const char *name) const
+        {
+            return reinterpret_cast<T>(GetProcAddress(handle, name));
+        }
+    };
+
+    void Fail(Log log, const char *stage, int code) noexcept
+    {
+        snprintf(status, sizeof(status), "hosting failed: %s (0x%08X)", stage, unsigned(code));
+        log(status);
+    }
+}
+
+const char *Status() noexcept { return status; }
+
+void Start(Log log) noexcept
+{
+    if (shutdownCore)
+        return;
+
+    constexpr DWORD capacity = 1024;
+    wchar_t directory[capacity], path[capacity], config[capacity], assembly[capacity];
+    DWORD length = GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase), directory, capacity);
+    if (!length || length >= capacity)
+        return Fail(log, "plugin path unavailable or too long", GetLastError());
+    wchar_t *slash = wcsrchr(directory, L'\\');
+    if (!slash || length + 64 >= capacity)
+        return Fail(log, "invalid or too long plugin path", ERROR_BAD_PATHNAME);
+    slash[1] = 0;
+    swprintf_s(config, L"%lsDotaSharp.Core.runtimeconfig.json", directory);
+    swprintf_s(assembly, L"%lsDotaSharp.Core.dll", directory);
+    swprintf_s(path, L"%lsDotaSharp.Core.deps.json", directory);
+    if (GetFileAttributesW(config) == INVALID_FILE_ATTRIBUTES)
+        return Fail(log, "cannot access DotaSharp.Core.runtimeconfig.json", GetLastError());
+    if (GetFileAttributesW(assembly) == INVALID_FILE_ATTRIBUTES)
+        return Fail(log, "cannot access DotaSharp.Core.dll", GetLastError());
+    if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES)
+        return Fail(log, "cannot access DotaSharp.Core.deps.json", GetLastError());
+
+    // Resolve dynamically so missing hosting files cannot block Metamod loading.
+    swprintf_s(path, L"%lsnethost.dll", directory);
+    Module net{LoadLibraryW(path)};
+    if (!net.handle)
+        return Fail(log, "cannot load nethost.dll", GetLastError());
+    auto locate = net.Get<decltype(&get_hostfxr_path)>("get_hostfxr_path");
+    if (!locate)
+        return Fail(log, "missing get_hostfxr_path", GetLastError());
+    size_t size = capacity;
+    int rc = locate(path, &size, nullptr);
+    if (rc != 0)
+        return Fail(log, "cannot locate hostfxr, install .NET 10 x64", rc);
+
+    Module fxr{LoadLibraryW(path)};
+    if (!fxr.handle)
+        return Fail(log, "cannot load hostfxr.dll", GetLastError());
+    auto open = fxr.Get<hostfxr_initialize_for_runtime_config_fn>("hostfxr_initialize_for_runtime_config");
+    auto get = fxr.Get<hostfxr_get_runtime_delegate_fn>("hostfxr_get_runtime_delegate");
+    auto close = fxr.Get<hostfxr_close_fn>("hostfxr_close");
+    if (!open || !get || !close)
+        return Fail(log, "missing hostfxr exports", ERROR_PROC_NOT_FOUND);
+
+    hostfxr_handle context = nullptr;
+    rc = open(config, nullptr, &context);
+    // Positive success codes include reuse of an already running runtime.
+    if (rc < 0 || !context)
+    {
+        if (context) close(context);
+        return Fail(log, "check runtimeconfig and compatible .NET 10 x64 runtime", rc);
+    }
+    void *delegate = nullptr;
+    rc = get(context, hdt_load_assembly_and_get_function_pointer, &delegate);
+    close(context);
+    if (rc != 0 || !delegate)
+        return Fail(log, "cannot get assembly loader", rc);
+
+    auto load = reinterpret_cast<load_assembly_and_get_function_pointer_fn>(delegate);
+    constexpr auto type = L"DotaSharp.Core.Bootstrap, DotaSharp.Core";
+    void *init = nullptr, *stop = nullptr;
+    rc = load(assembly, type, L"Shutdown", UNMANAGEDCALLERSONLY_METHOD, nullptr, &stop);
+    if (rc != 0 || !stop)
+        return Fail(log, "cannot bind DotaSharp.Core.Shutdown", rc);
+    rc = load(assembly, type, L"Initialize", UNMANAGEDCALLERSONLY_METHOD, nullptr, &init);
+    if (rc != 0 || !init)
+        return Fail(log, "cannot bind DotaSharp.Core.Initialize", rc);
+
+    const NativeApi api{1, sizeof(NativeApi), log};
+    rc = reinterpret_cast<Initialize>(init)(&api);
+    if (rc != 0)
+        return Fail(log, rc == 1 ? "native/managed ABI mismatch" : "managed Initialize failed", rc);
+    shutdownCore = reinterpret_cast<Shutdown>(stop);
+    strcpy_s(status, "active (DotaSharp.Core, ABI 1)");
+}
+
+void Stop(Log log) noexcept
+{
+    auto stop = shutdownCore;
+    shutdownCore = nullptr;
+    strcpy_s(status, "inactive");
+    if (stop)
+    {
+        int rc = stop();
+        if (rc != 0)
+            Fail(log, "managed Shutdown failed", rc);
+    }
+}
+}

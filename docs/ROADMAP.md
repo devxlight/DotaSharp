@@ -5,12 +5,13 @@ assumption against Dota 2, including interface versions, event payloads, entity
 layouts, signatures and calling conventions. Record the tested Dota build and
 repeat affected checks after game updates.
 
-1. **Native plugin.** Verify Windows x64 packaging, VDF discovery, the load
-   banner, `ds_version`, unload and restart on a local Dota server.
-2. **.NET hosting.** Resolve hostfxr, start the runtime and invoke a managed
-   entry point. Report missing runtimes and initialization failures cleanly.
-3. **Managed API.** Version the native boundary. Define logging, string ownership,
-   thread affinity and exception handling. Test calls in both directions.
+1. **Native plugin.** Verified in Dota 2 on Windows x64 including load,
+   `ds_version`, unload and reload.
+2. **.NET hosting.** Implemented nethost and hostfxr startup, ABI 1 logging,
+   shutdown, reload and `ds_dotnet`. In-game verification pending using the
+   [smoke test](../README.md#smoke-test).
+3. **Managed API.** Extend ABI 1 with compatibility tests, additional services
+   and enforcement of server thread affinity.
 4. **Plugin loading and hot reload.** Isolate dependencies in collectible load
    contexts. Release callbacks and resources on unload. Verify repeated reloads
    leave one active instance and allow old contexts to be collected.

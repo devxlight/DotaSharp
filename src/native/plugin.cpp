@@ -3,6 +3,9 @@
 #include <ISmmPlugin.h>
 #include <icvar.h>
 #include "version_gen.h"
+#include "hosting.h"
+
+static void LogLine(const char *line) noexcept;
 
 class DotaSharp final : public ISmmPlugin
 {
@@ -10,6 +13,7 @@ public:
     bool Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, bool late) override;
     bool Unload(char *, size_t) override
     {
+        hosting::Stop(LogLine);
         // Metamod unregisters commands tracked by META_CONVAR_REGISTER.
         return true;
     }
@@ -26,6 +30,16 @@ public:
 
 DotaSharp g_DotaSharp;
 PLUGIN_EXPOSE(DotaSharp, g_DotaSharp);
+
+static void LogLine(const char *line) noexcept
+{
+    META_CONPRINTF("[DotaSharp] %s\n", line);
+}
+
+CON_COMMAND_F(ds_dotnet, "Print the DotaSharp hosting status.", FCVAR_NONE)
+{
+    LogLine(hosting::Status());
+}
 
 static void PrintVersion()
 {
@@ -45,5 +59,6 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
     g_pCVar = cvar;
     META_CONVAR_REGISTER(FCVAR_RELEASE | FCVAR_GAMEDLL);
     PrintVersion();
+    hosting::Start(LogLine);
     return true;
 }

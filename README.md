@@ -1,31 +1,58 @@
 # DotaSharp
 
-DotaSharp is a server-side C# plugin framework in development for Dota 2.
-Milestone 1 is a Windows x64 native Metamod plugin with one console command.
-It installs no game hooks and does not start .NET. See the [roadmap](docs/ROADMAP.md).
+DotaSharp is a server-side C# framework in development for Dota 2 on Windows x64.
+Milestone 2 starts .NET 10 and calls DotaSharp.Core. Game hooks and user
+plugin loading are outside this milestone. See the [roadmap](docs/ROADMAP.md).
 
 ## Build and install
 
-Push to main or run **Build DotaSharp** manually in GitHub Actions.
-The workflow builds against the Dota SDK and the
+Push to main or run **Build DotaSharp** in GitHub Actions. For local builds
+follow [AGENTS.md](AGENTS.md). AMBuild uses the Windows x64 host pack
+10.0.0 from SDK 10.0.100 for the headers and nethost.dll.
+
+Install the .NET 10 x64 runtime and the
 [Metamod fork](https://github.com/devxlight/metamod-source/tree/dota2-fix).
-Download `dotasharp-win64` and extract it into `game/dota/` with the game stopped.
-Merge the addons folders so these paths exist alongside the installed Metamod 2.0 fork.
+With the game stopped, extract dotasharp-win64 into game/dota/ and merge
+the addons directories.
 
 ```text
-game/dota/addons/dotasharp/bin/win64/dotasharp.dll
-game/dota/addons/metamod/dotasharp.vdf
+addons/metamod/dotasharp.vdf
+addons/dotasharp/bin/win64/dotasharp.dll
+addons/dotasharp/bin/win64/nethost.dll
+addons/dotasharp/bin/win64/DotaSharp.Core.dll
+addons/dotasharp/bin/win64/DotaSharp.Core.deps.json
+addons/dotasharp/bin/win64/DotaSharp.Core.runtimeconfig.json
 ```
+
+## Hosting and ABI 1
+
+The plugin resolves files beside its own DLL. nethost locates the installed
+hostfxr, which selects a compatible runtime using the runtime configuration.
+Closing the host context leaves .NET running for the process lifetime.
+Reload reuses the runtime and calls Initialize again. **Restart the game
+before replacing managed DLLs.**
+
+All calls use the Windows x64 calling convention on the server thread during
+Metamod load or unload. Initialize receives a borrowed pointer to a 16-byte
+sequential structure containing uint32 version (1), uint32 size in bytes
+(at least 16), and a void log(const char*) function pointer. The caller owns
+the table. The callback borrows a NUL-terminated UTF-8 message pinned by
+managed code only during the call. Neither side retains borrowed pointers.
+Shutdown takes no arguments. Both entry points return signed 32-bit status
+codes (0 success, 1 invalid ABI, 2 managed exception). Exceptions must stay
+on their originating side. Initialization errors leave native commands available.
 
 ## Smoke test
 
-1. Launch with `-insecure` and start a local server. Confirm `meta version` works.
-2. Run `meta list`. Look for `dotasharp` and a startup line like
-   `[DotaSharp] loaded 0.1.0 (git 0123456789ab)`. Compare the hash with the workflow commit.
-3. Run `ds_version` in the server console. Expect the same line once.
-4. Run `meta unload dotasharp`. Verify the plugin disappears from `meta list`
-   and `ds_version` no longer prints the banner.
-5. Restart the server and repeat the command to check automatic loading.
+1. Launch with `-insecure`, start a local server and check `meta list`.
+2. Expect the native commit banner and one managed line reporting .NET 10.x.
+   Check `ds_version` against the workflow commit and `ds_dotnet` for active status.
+3. Run `meta unload dotasharp`. Both commands should disappear. Run
+   `meta load addons/dotasharp/bin/win64/dotasharp` and repeat step 2.
+4. With the game stopped, temporarily rename the runtimeconfig file. Relaunch
+   and check that `ds_dotnet` reports the missing file and `ds_version` works.
+   Restore the file and restart. Repeat on a machine without .NET 10 x64
+   to check the runtime diagnostic.
 
 ## Attribution
 

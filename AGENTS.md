@@ -1,0 +1,15 @@
+# DotaSharp
+
+Use English for all code, comments, logs, documentation and commit messages.
+Target Dota 2 on Windows x64 with the dota2-fix Metamod fork.
+
+Follow .github/workflows/build.yml. Install MSVC, Python, AMBuild and the
+.NET 10.0.100 x64 SDK (host pack 10.0.0). Run metamod-source/support/checkout-deps.sh -s dota from
+the parent workspace in Bash. In a fresh build directory under this repo run
+
+```
+python3 ../configure.py --sdks=dota --targets=x86_64 --hl2sdk-root=../.. --mms_path=../../metamod-source
+ambuild
+```
+
+Check build/package against the workflow before distributing dotasharp-win64.

@@ -23,6 +23,10 @@ jobs:
           submodules: recursive
           path: metamod-source
 
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.100'
+
       - name: Install dependencies
         shell: bash
         run: metamod-source/support/checkout-deps.sh -s dota
@@ -37,8 +41,22 @@ jobs:
             --sdks=dota --targets=x86_64 \
             --hl2sdk-root=../.. --mms_path=../../metamod-source
           ambuild
-          test -s package/addons/dotasharp/bin/win64/dotasharp.dll
+          for file in dotasharp.dll nethost.dll DotaSharp.Core.{dll,deps.json,runtimeconfig.json}; do
+            test -s "package/addons/dotasharp/bin/win64/$file"
+          done
           test -s package/addons/metamod/dotasharp.vdf
+
+      - name: Test hosting outside Dota
+        working-directory: dotasharp
+        shell: cmd
+        run: |
+          for /f "delims=" %%i in ('"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath') do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          mkdir build\smoke
+          copy build\package\addons\dotasharp\bin\win64\* build\smoke\
+          cl /std:c++20 /MT /Isrc\native /I"%DOTNET_ROOT%\packs\Microsoft.NETCore.App.Host.win-x64\10.0.0\runtimes\win-x64\native" tests\hosting.cpp /Fosmoke.obj /c || exit /b 1
+          cl /std:c++20 /MT /Isrc\native /I"%DOTNET_ROOT%\packs\Microsoft.NETCore.App.Host.win-x64\10.0.0\runtimes\win-x64\native" src\native\hosting.cpp smoke.obj /Fe:build\smoke\test.exe || exit /b 1
+          cd build\smoke
+          test.exe
 
       - uses: actions/upload-artifact@v7
         with:

@@ -1,6 +1,10 @@
 # Adapted from the Metamod:Source Source 2 sample for DotaSharp.
 import os
 import subprocess
+import shutil
+
+host = os.path.join(os.path.dirname(shutil.which('dotnet')), 'packs',
+                    'Microsoft.NETCore.App.Host.win-x64', '10.0.0', 'runtimes', 'win-x64', 'native')
 
 mms = os.path.abspath(builder.options.mms_path)
 root = os.path.abspath(builder.options.hl2sdk_root)
@@ -26,6 +30,7 @@ header = builder.AddOutputFile('version_gen.h', f'#define DS_COMMIT "{commit}"\n
 project = builder.LibraryProject('dotasharp')
 binary = project.Configure(target.cxx, 'dotasharp.' + sdk['extension'], 'dota x86_64')
 compiler = binary.compiler
+compiler.cxxincludes += [host]
 compiler.sourcedeps += [header]
 compiler.cxxincludes += [builder.buildPath, os.path.join(mms, 'core'),
                          os.path.join(mms, 'third_party', 'khook', 'include')]
@@ -36,10 +41,17 @@ binary.sources += [
     os.path.join(sdk['path'], 'public', 'tier0', 'memoverride.cpp'),
     os.path.join(sdk['path'], 'tier0_perproject', 'convar.cpp'),
     'src/native/plugin.cpp',
+    'src/native/hosting.cpp',
 ]
 helpers.configureCxx(builder, binary, sdk)
 binary.custom = [builder.tools.Protoc(protoc=target.protoc, sources=[
     os.path.join(sdk['path'], 'common', 'network_connection.proto'),
 ])]
 task, = builder.Add(project)
-builder.Build('PackageScript', {'dll': task.binary})
+core = os.path.join(builder.sourcePath, 'src', 'managed', 'DotaSharp.Core')
+managed = builder.AddCommand(
+    inputs=[os.path.join(core, name) for name in ['DotaSharp.Core.csproj', 'Bootstrap.cs']],
+    argv=['dotnet', 'build', core, '-c', 'Release', '-o', builder.buildPath],
+    outputs=['DotaSharp.Core.' + suffix for suffix in ['dll', 'deps.json', 'runtimeconfig.json']])
+builder.Build('PackageScript', {'dll': task.binary, 'managed': managed,
+                                'nethost': os.path.join(host, 'nethost.dll')})
