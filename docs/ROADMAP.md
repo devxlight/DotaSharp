@@ -13,7 +13,8 @@ repeat affected checks after game updates.
    exception diagnostics and the `ds_ping` round trip on a running Dota 2 server.
 4. **Plugin loading and hot reload.** Implemented `IPlugin`, startup discovery,
    isolated shadow copies, `ds_plugins` and unload collection checks.
-   [In-game verification](PLUGINS.md#in-game-verification) is pending.
+   [Verified in game](PLUGINS.md#in-game-verification) at `fefaae1` by reloading
+   HelloPlugin from 1.0.0 to 1.1.0 and confirming collection of the old load context.
 5. **Commands and convars.** Add registration, argument parsing, caller checks,
    typed values and change callbacks. Remove registrations with their owner.
 6. **Game events and timers.** Verify Dota event names and fields. Schedule

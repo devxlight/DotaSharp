@@ -1,6 +1,7 @@
 # DotaSharp
 
 Use English for all code, comments, logs, documentation and commit messages.
+Update `docs/HANDOFF.md` whenever a task changes the project status.
 Target Dota 2 on Windows x64 with the dota2-fix Metamod fork.
 
 Follow .github/workflows/build.yml. Install MSVC, Python, AMBuild and the

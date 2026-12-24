@@ -1,7 +1,8 @@
 # DotaSharp
 
 DotaSharp is a server-side C# framework in development for Dota 2 on Windows x64.
-Milestone 4 adds C# plugins and manual hot reload. See the [plugin guide](docs/PLUGINS.md)
+Milestones 1-4 were verified on a running Dota 2 server at `fefaae1`, including
+C# plugin loading and manual hot reload. See the [plugin guide](docs/PLUGINS.md)
 for the separate HelloPlugin artifact and `ds_plugins` commands, or the
 [roadmap](docs/ROADMAP.md) for planned features.
 
