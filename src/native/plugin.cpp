@@ -11,7 +11,7 @@
 #include "hosting.h"
 #include "console.h"
 
-static void LogLine(const char *line) noexcept;
+extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 class DotaSharp final : public ISmmPlugin
 {
@@ -19,8 +19,9 @@ public:
     bool Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, bool late) override;
     bool Unload(char *, size_t) override
     {
-        // Metamod unregisters commands tracked by META_CONVAR_REGISTER.
-        return hosting::Stop(LogLine);
+        if (!hosting::Stop(LogLine)) return false;
+        plugin_console::DetachAll();
+        return true;
     }
 
     const char *GetAuthor() override { return "devxlight"; }
@@ -41,19 +42,19 @@ static void LogLine(const char *line) noexcept
     META_CONPRINTF("[DotaSharp] %s\n", line);
 }
 
-CON_COMMAND_F(ds_dotnet, "Print the DotaSharp hosting status.", FCVAR_NONE)
+static void Dotnet(const CCommandContext &, const CCommand &)
 {
     LogLine(hosting::Status());
 }
 
-CON_COMMAND_F(ds_ping, "Send text to DotaSharp.Core.", FCVAR_NONE)
+static void Ping(const CCommandContext &, const CCommand &args)
 {
     int result = hosting::Ping(args.ArgS());
     if (result != 0)
         META_CONPRINTF("[DotaSharp] ds_ping failed (status %d). Check ds_dotnet.\n", result);
 }
 
-CON_COMMAND_F(ds_plugins, "Manage DotaSharp plugins: list | load | unload | reload", FCVAR_NONE)
+static void Plugins(const CCommandContext &, const CCommand &args)
 {
     int result = hosting::Plugins(args.ArgS());
     if (result != 0)
@@ -65,7 +66,7 @@ static void PrintVersion()
     META_CONPRINTF("[DotaSharp] loaded %s\n", g_DotaSharp.GetVersion());
 }
 
-CON_COMMAND_F(ds_version, "Print the DotaSharp version and commit.", FCVAR_NONE)
+static void Version(const CCommandContext &, const CCommand &)
 {
     PrintVersion();
 }
@@ -75,10 +76,24 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
     PLUGIN_SAVEVARS();
     ICvar *cvar = nullptr;
     GET_V_IFACE_CURRENT(GetEngineFactory, cvar, ICvar, CVAR_INTERFACE_VERSION);
-    g_pCVar = cvar;
-    META_CONVAR_REGISTER(FCVAR_RELEASE | FCVAR_GAMEDLL);
+    // Keep ownership refs and engine-facing strings alive until process exit.
+    // SDK static command registration cannot be replayed after Metamod unload.
+    HMODULE pinned = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                            reinterpret_cast<LPCWSTR>(&__ImageBase), &pinned))
+    {
+        if (error) std::snprintf(error, maxlen, "Cannot pin DotaSharp for console reload");
+        return false;
+    }
+    static const plugin_console::Builtin commands[] = {
+        {"ds_dotnet", "Print the DotaSharp hosting status.", Dotnet},
+        {"ds_ping", "Send text to DotaSharp.Core.", Ping},
+        {"ds_plugins", "Manage DotaSharp plugins: list | load | unload | reload", Plugins},
+        {"ds_version", "Print the DotaSharp version and commit.", Version},
+    };
+    if (!plugin_console::Attach(cvar, commands, _countof(commands), error, maxlen))
+        return false;
     PrintVersion();
-    plugin_console::mainThread = GetCurrentThreadId();
     hosting::Start(LogLine, GetVersion(), plugin_console::Call);
     return true;
 }

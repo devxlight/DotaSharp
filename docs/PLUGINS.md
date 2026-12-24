@@ -107,9 +107,33 @@ Changes made through the console also raise ValueChanged on the main thread.
 Engine filters, equality and queued writes apply. Avoid recursive writes.
 Callback exceptions are logged. Unload, failed load, reload and shutdown
 detach callbacks and invalidate handles. ICvar retains searchable names and
-may retain values and help. Use the same type on reload. After native DLL
-unload DotaSharp loses ownership evidence and refuses existing names.
-Restart the server to clear them.
+may retain values and help. Use the same type on reload.
+
+## Framework reload
+
+`meta unload dotasharp` stops managed plugins and detaches console callbacks.
+The native DLL stays loaded until game exit so its registration records and
+strings remain valid. Restart Dota to replace framework DLLs. Reloading a
+managed plugin with `ds_plugins reload` still works without a restart.
+
+DotaSharp refuses existing names without its own registration record. Reload
+requires the same ICvar instance, entry kind and access indices, with no
+active command or completion callback. A built-in collision fails framework
+startup and detaches callbacks added in that attempt.
+
+The native CI test simulates retained entries and callback removal. Only the
+game can verify the live engine and Metamod behavior. On a local listen server
+with HelloPlugin and `map dota`, repeat this cycle at least three times.
+
+1. Run `meta unload dotasharp`. Check for plugin shutdown and collection.
+   Verify `ds_version`, `ds_ping hello`, `ds_dotnet`, `ds_plugins list` and
+   `ds_hello Light` produce no DotaSharp output while unloaded.
+2. Run `meta load addons/dotasharp/bin/win64/dotasharp`. Check for one
+   HelloPlugin load and no console name collision.
+3. Run those five commands again. Check for one response each, active ABI 3
+   and a single HelloPlugin entry. Change `ds_greeting` to a different value,
+   verify one change log and check the new greeting with `ds_hello Light`.
+   Record whether the value survives the next cycle.
 
 ## Milestone 5 server checks
 

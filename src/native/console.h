@@ -28,6 +28,7 @@ struct Entry
     int kind;
     std::string help;
     hosting::Dispatch dispatch = nullptr;
+    bool attached = false;
     ConCommandRef command;
     ConVarRef variable;
     std::string result;
@@ -134,8 +135,23 @@ template<class T> static const char *Variable(Entry &entry, int op, const char *
     return "";
 }
 
-static const char *Call(int op, const char *name, const char *help, const char *text,
-                        hosting::Dispatch dispatch) noexcept
+static void Detach(Entry &entry) noexcept
+{
+    if (!entry.attached) return;
+    entry.attached = false;
+    entry.dispatch = nullptr;
+    if (entry.kind) g_pCVar->UnregisterConVarCallbacks(entry.variable);
+    else g_pCVar->UnregisterConCommandCallbacks(entry.command);
+}
+
+static void DetachAll() noexcept
+{
+    for (auto &item : entries) Detach(item.second);
+    mainThread = 0;
+}
+
+static const char *Execute(int op, const char *name, const char *help, const char *text,
+                           hosting::Dispatch dispatch, FnCommandCallback_t callback) noexcept
 {
     try
     {
@@ -153,10 +169,10 @@ static const char *Call(int op, const char *name, const char *help, const char *
             else
             {
                 const auto &prior = it->second;
-                if (prior.dispatch || prior.kind != op ||
+                if (prior.attached || prior.kind != op ||
                     cmd.GetAccessIndex() != prior.command.GetAccessIndex() ||
                     var.GetAccessIndex() != prior.variable.GetAccessIndex() ||
-                    (cmd.IsValidRef() && cmd.HasCallback()))
+                    (cmd.IsValidRef() && (cmd.HasCallback() || cmd.HasCompletionCallback())))
                     return "Console name in use or incompatible with previous registration";
             }
         }
@@ -165,9 +181,7 @@ static const char *Call(int op, const char *name, const char *help, const char *
         auto &entry = it->second;
         if (op == 5)
         {
-            entry.dispatch = nullptr;
-            if (entry.kind) g_pCVar->UnregisterConVarCallbacks(entry.variable);
-            else g_pCVar->UnregisterConCommandCallbacks(entry.command);
+            Detach(entry);
             return "";
         }
 
@@ -181,7 +195,7 @@ static const char *Call(int op, const char *name, const char *help, const char *
                 ConCommandCreation_t info;
                 info.m_pszName = key;
                 info.m_pszHelpString = entry.help.c_str();
-                info.m_CBInfo = ConCommandCallbackInfo_t(&Command);
+                info.m_CBInfo = ConCommandCallbackInfo_t(callback);
                 entry.command = g_pCVar->RegisterConCommand(info, Flags);
                 if (!entry.command.IsValidRef()) return "Command registration failed";
                 break;
@@ -192,9 +206,51 @@ static const char *Call(int op, const char *name, const char *help, const char *
             case 4: result = Variable<CUtlString>(entry, op, key, text); break;
             default: return nullptr;
         }
-        if (op < 5 && result && !*result) entry.dispatch = dispatch;
+        if (op < 5 && result && !*result)
+        {
+            entry.dispatch = dispatch;
+            entry.attached = true;
+        }
         return result;
     }
     catch (...) { return nullptr; }
+}
+
+static const char *Call(int op, const char *name, const char *help, const char *text,
+                        hosting::Dispatch dispatch) noexcept
+{
+    return Execute(op, name, help, text, dispatch, &Command);
+}
+
+struct Builtin
+{
+    const char *name;
+    const char *help;
+    FnCommandCallback_t callback;
+};
+
+static bool Attach(ICvar *registry, const Builtin *commands, size_t count,
+                   char *error, size_t maxlen) noexcept
+{
+    static ICvar *owner = nullptr;
+    if (mainThread || (owner && owner != registry))
+    {
+        if (error) std::snprintf(error, maxlen, "DotaSharp already active or ICvar changed");
+        return false;
+    }
+    owner = g_pCVar = registry;
+    mainThread = GetCurrentThreadId();
+    for (size_t i = 0; i < count; ++i)
+    {
+        const auto &cmd = commands[i];
+        auto result = Execute(0, cmd.name, cmd.help, "", nullptr, cmd.callback);
+        if (!result || *result)
+        {
+            if (error) std::snprintf(error, maxlen, "%s: %s", cmd.name, result ? result : "registration failed");
+            DetachAll();
+            return false;
+        }
+    }
+    return true;
 }
 }

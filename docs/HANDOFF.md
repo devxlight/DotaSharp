@@ -32,16 +32,23 @@ Testing is only on a local server, launched with -insecure -console.
   `ds_dotnet` reported active, ABI 3. Console edits to `ds_greeting` raised
   `ValueChanged`. Separate `ds_plugins unload HelloPlugin` and
   `ds_plugins load HelloPlugin` worked and the old load context was collected.
-- Still untested for milestone 5 are `ds_plugins reload HelloPlugin`, the remote
-  client check (no second client available), coverage of all four convar types
+- Still untested in game for milestone 5 are the remote client check
+  (no second client available), coverage of all four convar types
   and a throwing `Load`. See [the server checklist](PLUGINS.md#milestone-5-server-checks).
 - At `6e92367`, `ds_hello "Dota server"` and `ds_hello Light` were silent with
   HelloPlugin loaded. At `6a38a3a`, the listen-server host console on `map dota`
   confirmed the cause with `Command ds_hello slot=0 target=0 argc=2: rejected: slot`.
 - The native fix accepts only (-1, CT_NO_TARGET) and (0, 0) as (slot, target).
   Both dispatch as slot -1, preserving the managed API, ABI 3 and `Caller.IsServer`.
-  Only rejections are logged. In-game verification is pending. After restarting
-  with the new build and HelloPlugin, run `map dota` and check both greetings.
+  Only rejections are logged.
+- Passed at `fb6cff2` on a listen server with `map dota`. `ds_hello "Dota server"`
+  printed "Hello, Dota server!". `ds_greeting "Welcome"` logged one change and
+  `ds_hello Light` printed "Welcome, Light!". `ds_plugins reload HelloPlugin`
+  unloaded the plugin, collected the old context and loaded it again. The
+  greeting remained "Welcome".
+- Meta reload fix implemented, awaiting [in-game verification](PLUGINS.md#framework-reload).
+  Restart Dota with the new build before testing. Managed API, ABI and plugin
+  tests passed locally. The Windows CI job now tests simulated ICvar reloads.
 - Roadmap: docs/ROADMAP.md. Project rules: AGENTS.md.
 
 ## History
@@ -74,9 +81,17 @@ CCommandContext has target, CPlayerSlot and a trailing CUtlString.
 public/playerslot.h uses -1 for invalid. Native code uses SDK types directly.
 Only copied strings and integers cross into managed callbacks.
 
-Confirm the live vtable, argument buffers, server slot and target, changes,
-callback removal and re-registration in game. SDK unregister leaves entries
-searchable. Native ownership records last only until DLL unload. An ABI
+The SDK's `public/tier0/icvar.h` says callback removal preserves searchable
+entries and valid refs. Removal needs the registered index from creation.
+Metamod's `core/metamod_plugins.cpp` and Source 2 provider remove tracked
+callbacks on unload. In `tier0_perproject/convar.cpp`, static registration
+is guarded and unregistering destroys the pending lists. Pinning the DLL
+alone would leave the four built-ins without callbacks on the next load.
+
+DotaSharp now pins its DLL for the process and explicitly registers the four
+built-ins on every load. After managed shutdown it detaches remaining callbacks
+using the latest registration refs. It keeps names, help and ownership records
+for the same ICvar instance. This relies on stable access indices. An ABI
 mismatch in the game can crash the process despite exception handling.
 
 ## Open issues
@@ -86,7 +101,8 @@ mismatch in the game can crash the process despite exception handling.
   Resolve before any dedicated or multiplayer use.
 - At `6e92367`, after `meta unload dotasharp` and
   `meta load addons/dotasharp/bin/win64/dotasharp`, HelloPlugin failed to load
-  with `ds_greeting: Engine console name already exists`. This remains unresolved.
+  with `ds_greeting: Engine console name already exists`. Keep open until repeated
+  cycles pass with HelloPlugin and all four built-ins.
 - GetServerGlobals may have a vtable mismatch between the SDK (alliedmodders/s2sdk,
   dota) and the game. Verify before milestone 6.
 - The root cause of the empty GetGameDir result is not proven.
