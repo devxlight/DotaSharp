@@ -17,13 +17,12 @@ ambuild
 
 Check build/package against the workflow before distributing dotasharp-win64.
 
-Own the verification loop. Commit and push to main, wait for a successful
-build.yml run for the full commit SHA, then download dotasharp-win64 and
-HelloPlugin from that run. Use tests/ListenServer.ps1 and the procedure in
-docs/HANDOFF.md. Install into C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta\game\dota.
-Launch only a local game with -insecure -console and capture fresh console
-output. Report the SHA, CI run, game build, per-check evidence and visual checks.
-If Dota is running, ask the user to close it. Close only your own process.
-Never update Steam or Dota or edit gameinfo.gi. Stop and report the exact
-user action needed for missing tools, login, required updates or configuration
-changes, or any step that cannot be automated reliably.
+Codex codes, commits, pushes to main and waits for CI. Only when asked and
+with Dota closed, Codex installs dotasharp-win64 and HelloPlugin from that
+commit's successful CI run into game\dota. Codex never launches Dota.
+The user tests locally with -insecure -console -dx11 (Vulkan crashes on this
+machine) and sends the output to the planning assistant.
+Never update Steam or Dota or edit gameinfo.gi.
+
+Automation is unfinished. Executing the test CFG with exec showed no output
+and console.log lacked DotaSharp responses. tests/ListenServer.ps1 is unused.

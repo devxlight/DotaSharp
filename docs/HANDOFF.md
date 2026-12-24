@@ -8,13 +8,12 @@
 - Do not ask for approval between steps. Give one step, wait for the result, check it, then give the next one.
 - Keep this file current after every step, including test results, so a new chat with another model or account can continue from it.
 - Put every command I must enter separately in its own code block.
-- Codex owns the verification loop below. Ask for user action only at a blocker.
 - State exact paths and commands. Do not assume I know git.
 
 ## Goal
 A CounterStrikeSharp-like C# framework for LAN listen servers and online
 dedicated Dota 2 servers on Windows x64. Dedicated support is unverified.
-Testing is only on a local server, launched with -insecure -console.
+Testing is limited to a local server.
 
 ## Locations
 - Repo: https://github.com/devxlight/DotaSharp (branch main)
@@ -23,7 +22,6 @@ Testing is only on a local server, launched with -insecure -console.
   local: D:\Projects\metamod-source
   (D:\Projects\DotaSharp\metamod-source is an old copy, do not use it)
 - Game: C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta\game\dota
-- Builds: download artifacts from GitHub Actions and extract into game\dota
 - Installed: .NET SDK and runtime 10
 
 ## Status
@@ -52,9 +50,20 @@ Testing is only on a local server, launched with -insecure -console.
   `meta unload` / `meta load` cycles passed without collision or crash.
   After cycle five, `ds_greeting "Final"` logged one change, `ds_hello Light`
   printed "Final, Light!" and the plugin list showed one plugin.
-- The new end-to-end automation has no game result yet. GitHub CLI was
-  missing at preflight. Install it and authenticate for Actions downloads.
-  The build 7052 observations above are from the prior manual run.
+- GitHub CLI authenticated. At `b4067c58d7b0`, [CI run 51681776472](https://github.com/devxlight/DotaSharp/actions/runs/51681776472)
+  passed. Both artifacts installed with matching hashes. Two Vulkan launches
+  crashed at `amdvlk64.dll+0x22E83BA`, with and without `+map dota`. Retrying
+  with `-insecure -console -condebug -dx11 +map dota` reached SIGNONSTATE_FULL
+  on server build 7052. The GC requested 7055. No updates were performed.
+  Dota recreated console.log at startup, so the prior file length is not
+  a valid offset.
+  The user saw no output from the batch. Manual `ds_version` showed
+  `[Console] [DotaSharp] loaded 0.1.0 (git b4067c58d7b0)`. The full log
+  omitted that response too. No batch result is verified. The only matching
+  file was `game\dota\cfg\dotasharp_51681776472_20261225023224.cfg` beside
+  autoexec.cfg. All 20 commands matched the script (457 ASCII bytes, no BOM
+  or NUL, 19 LF and a final CRLF). The log shows autoexec.cfg execution but
+  no open, error or marker for the test CFG. Cause unknown.
 - Roadmap: docs/ROADMAP.md. Project rules: AGENTS.md.
 
 ## History
@@ -113,25 +122,16 @@ mismatch in the game can crash the process despite exception handling.
 - The game console reported a newer server version (7052 local, 7054 on GC), but
   Steam showed no update.
 
-## Verification loop
-1. Review and test changes, commit and push to main. Wait for the successful
-   Windows workflow for that exact SHA. Never substitute the latest artifacts.
-2. Check for an existing Dota process. If present, ask the user to close it.
-   Run `tests/ListenServer.ps1 -RunId <id>` from the repo root. It checks
-   the run against HEAD, stages both artifacts and installs only their files
-   under the game directory above. Steam must already be running.
-3. Use only a local listen server with `-insecure -console -condebug` and
-   `map dota`. Once the map is ready, run the generated console batch once.
-   If console input cannot be targeted reliably, stop and give the user the
-   exact console command. Never send keystrokes to an unverified window.
-4. Read the fresh console log. Check build, commit, ping, convar changes,
-   greetings, plugin unload/collection/reload and Meta unload/load. Check
-   for duplicate output and errors. Report each result with matching lines,
-   missing evidence and any visual checks. Record results here. Close only
-   the process started by this run.
-5. Never update Steam or Dota or edit gameinfo.gi. Stop if any is required,
-   a tool or login is missing, or automation is unreliable. Report the
-   specific user action needed to resume.
+## Verification
+Codex codes, commits, pushes to main and waits for CI. Only when asked and
+with Dota closed, Codex installs dotasharp-win64 and HelloPlugin from that
+commit's successful CI run into game\dota. Codex never launches Dota.
+The user tests locally with -insecure -console -dx11 (Vulkan crashes on this
+machine) and sends the output to the planning assistant.
+Never update Steam or Dota or edit gameinfo.gi.
+
+Automation is unfinished. Executing the test CFG with exec showed no output
+and console.log lacked DotaSharp responses. tests/ListenServer.ps1 is unused.
 
 ## Backup
 D:\Projects\addons-backup holds the addons folder from before the second Metamod fix.
