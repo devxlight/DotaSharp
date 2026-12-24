@@ -1,7 +1,7 @@
 # DotaSharp
 
 DotaSharp is a server-side C# framework in development for Dota 2 on Windows x64.
-Milestone 2 starts .NET 10 and calls DotaSharp.Core. Game hooks and user
+Milestone 3 exposes managed services and a console round trip. Game hooks and user
 plugin loading are outside this milestone. See the [roadmap](docs/ROADMAP.md).
 
 ## Build and install
@@ -19,12 +19,13 @@ the addons directories.
 addons/metamod/dotasharp.vdf
 addons/dotasharp/bin/win64/dotasharp.dll
 addons/dotasharp/bin/win64/nethost.dll
+addons/dotasharp/bin/win64/DotaSharp.API.dll
 addons/dotasharp/bin/win64/DotaSharp.Core.dll
 addons/dotasharp/bin/win64/DotaSharp.Core.deps.json
 addons/dotasharp/bin/win64/DotaSharp.Core.runtimeconfig.json
 ```
 
-## Hosting and ABI 1
+## Hosting and ABI 2
 
 The plugin resolves files beside its own DLL. nethost locates the installed
 hostfxr, which selects a compatible runtime using the runtime configuration.
@@ -33,24 +34,63 @@ Closing the host context leaves .NET running for the process lifetime.
 Reload reuses the runtime and calls Initialize again. **Restart the game
 before replacing managed DLLs.**
 
-All calls use the Windows x64 calling convention on the server thread during
-Metamod load or unload. Initialize receives a borrowed pointer to a 16-byte
-sequential structure containing uint32 version (1), uint32 size in bytes
-(at least 16), and a void log(const char*) function pointer. The caller owns
-the table. The callback borrows a NUL-terminated UTF-8 message pinned by
-managed code only during the call. Neither side retains borrowed pointers.
-Shutdown takes no arguments. Both entry points return signed 32-bit status
-codes (0 success, 1 invalid ABI, 2 managed exception). Exceptions must stay
-on their originating side. Initialization errors leave native commands available.
+### Managed services
+
+Future plugins reference only DotaSharp.API (net10.0). Core implements
+`IFramework` for one load session. `Version` matches the native version including
+the commit. `IsMainThread` checks the Windows thread that loaded the plugin.
+Both are safe to query from workers while active. `Logger` supplies an
+`ILogger` with synchronous `Info(string)`, `Warning(string)` and `Error(string)`.
+Logging on a worker throws InvalidOperationException. After shutdown the
+thread check returns false and other service calls throw ObjectDisposedException.
+
+### Native contract
+
+Windows x64, sequential layout, unsigned 32-bit integers and 64-bit pointers.
+Initialize borrows a table with the following fields in order.
+
+| Offset | Field | Requirement |
+| --- | --- | --- |
+| 0 | ABI version | Exactly 2 |
+| 4 | Byte size | At least 32, trailing fields ignored |
+| 8 | Log callback | Non-null void function taking a UTF-8 C string |
+| 16 | Framework version pointer | Non-null UTF-8 bytes copied during Initialize |
+| 24 | Version byte count | 1 through 128 |
+| 28 | Main thread ID | Windows thread ID at Metamod load |
+
+Callers supply readable storage including at least the 8-byte header.
+An incompatible layout or signature requires a version bump. Initialize,
+Ping, Shutdown and the log callback run synchronously on the game main
+thread. Lifecycle calls are serialized. Core retains only the callback pointer
+until Shutdown and clears it before unload. The native side drops its managed
+entry points after successful Shutdown. No call transfers ownership.
+
+Ping borrows a byte pointer and uint32 length for the call. A zero length
+allows null and yields `pong`. Above 4096 bytes Core warns without decoding.
+Native scanning stops at 4097 bytes. Log messages are NUL-terminated UTF-8,
+pinned only during each callback and split at character boundaries into
+at most 511 bytes per write. Embedded NULs become question marks.
+
+Signed 32-bit entry point results are 0 for success, 1 for invalid ABI or
+arguments, 2 for a managed exception, 3 for invalid lifecycle state and
+4 for the wrong thread. Managed failures log the exception type, message
+and stack trace through the callback. Native callbacks must never throw.
+Only a fresh Initialize can reactivate services after Shutdown.
+
+Run `dotnet run --project tests/Managed -c Release` on Windows for contract
+tests. CI also runs a native host against a copy of the packaged binaries.
 
 ## Smoke test
 
 1. Launch with `-insecure`, start a local server and check `meta list`.
 2. Expect the native commit banner and one managed line reporting .NET 10.x.
    Check `ds_version` against the workflow commit and `ds_dotnet` for active status.
-3. Run `meta unload dotasharp`. Both commands should disappear. Run
-   `meta load addons/dotasharp/bin/win64/dotasharp` and repeat step 2.
-4. With the game stopped, temporarily rename the runtimeconfig file. Relaunch
+3. Try `ds_ping`, `ds_ping hello world`, non-ASCII text and a long argument.
+   Expect one pong response per call, possibly split across lines. The game
+   console may limit input before it reaches DotaSharp.
+4. Run `meta unload dotasharp`. All three commands should disappear. Run
+   `meta load addons/dotasharp/bin/win64/dotasharp` and repeat steps 2 and 3.
+5. With the game stopped, temporarily rename the runtimeconfig file. Relaunch
    and check that `ds_dotnet` reports the missing file and `ds_version` works.
    Restore the file and restart. Repeat on a machine without .NET 10 x64
    to check the runtime diagnostic.

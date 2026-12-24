@@ -5,4 +5,8 @@
     <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
     <DebugType>embedded</DebugType>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DotaSharp.API/DotaSharp.API.csproj" />
+    <InternalsVisibleTo Include="ManagedTests" />
+  </ItemGroup>
 </Project>

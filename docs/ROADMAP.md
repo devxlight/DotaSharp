@@ -7,11 +7,11 @@ repeat affected checks after game updates.
 
 1. **Native plugin.** Verified in Dota 2 on Windows x64 including load,
    `ds_version`, unload and reload.
-2. **.NET hosting.** Implemented nethost and hostfxr startup, ABI 1 logging,
-   shutdown, reload and `ds_dotnet`. In-game verification pending using the
-   [smoke test](../README.md#smoke-test).
-3. **Managed API.** Extend ABI 1 with compatibility tests, additional services
-   and enforcement of server thread affinity.
+2. **.NET hosting.** Verified hosting, `ds_dotnet`, `ds_version`, unload and
+   reload on a running Dota 2 server.
+3. **Managed API.** Implemented DotaSharp.API services, ABI 2, thread checks,
+   exception diagnostics and the `ds_ping` round trip. In-game verification
+   pending using the [smoke test](../README.md#smoke-test).
 4. **Plugin loading and hot reload.** Isolate dependencies in collectible load
    contexts. Release callbacks and resources on unload. Verify repeated reloads
    leave one active instance and allow old contexts to be collected.

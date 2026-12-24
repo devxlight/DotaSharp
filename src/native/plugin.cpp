@@ -13,9 +13,8 @@ public:
     bool Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, bool late) override;
     bool Unload(char *, size_t) override
     {
-        hosting::Stop(LogLine);
         // Metamod unregisters commands tracked by META_CONVAR_REGISTER.
-        return true;
+        return hosting::Stop(LogLine);
     }
 
     const char *GetAuthor() override { return "devxlight"; }
@@ -41,6 +40,13 @@ CON_COMMAND_F(ds_dotnet, "Print the DotaSharp hosting status.", FCVAR_NONE)
     LogLine(hosting::Status());
 }
 
+CON_COMMAND_F(ds_ping, "Send text to DotaSharp.Core.", FCVAR_NONE)
+{
+    int result = hosting::Ping(args.ArgS());
+    if (result != 0)
+        META_CONPRINTF("[DotaSharp] ds_ping failed (status %d). Check ds_dotnet.\n", result);
+}
+
 static void PrintVersion()
 {
     META_CONPRINTF("[DotaSharp] loaded %s\n", g_DotaSharp.GetVersion());
@@ -59,6 +65,6 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
     g_pCVar = cvar;
     META_CONVAR_REGISTER(FCVAR_RELEASE | FCVAR_GAMEDLL);
     PrintVersion();
-    hosting::Start(LogLine);
+    hosting::Start(LogLine, GetVersion());
     return true;
 }

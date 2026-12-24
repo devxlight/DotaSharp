@@ -1,17 +1,40 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
+using DotaSharp.API;
 
 namespace DotaSharp.Core;
 
 public static unsafe class Bootstrap
 {
+    private const int Invalid = 1, Failed = 2, Inactive = 3, WrongThread = 4;
+    private static volatile Framework current;
+    internal static IFramework Services => current;
+
     [StructLayout(LayoutKind.Sequential)]
     public struct NativeApi
     {
         public uint Version;
         public uint Size;
         public delegate* unmanaged<byte*, void> Log;
+        public byte* FrameworkVersion;
+        public uint VersionLength;
+        public uint MainThreadId;
+    }
+
+    private static void Report(delegate* unmanaged<byte*, void> log, Exception error)
+    {
+        try
+        {
+            if (current is { } active)
+                active.Error(error.ToString());
+            else if (log != null)
+                Framework.Send(log, "Error", error.ToString());
+        }
+        catch
+        {
+            // Diagnostics must never unwind into the native caller.
+        }
     }
 
     [UnmanagedCallersOnly]
@@ -19,25 +42,73 @@ public static unsafe class Bootstrap
     {
         try
         {
-            if (api == null || api->Size < sizeof(NativeApi) ||
-                api->Version != 1 || api->Log == null)
-                return 1;
+            if (api == null || api->Size < sizeof(NativeApi) || api->Version != 2 ||
+                api->Log == null || api->FrameworkVersion == null || api->VersionLength is 0 or > 128)
+                return Invalid;
+            if (api->MainThreadId != Framework.GetCurrentThreadId())
+                return WrongThread;
+            if (current != null)
+                return Inactive;
 
-            byte[] line = Encoding.UTF8.GetBytes($"DotaSharp.Core running on .NET {Environment.Version}\0");
-            fixed (byte* message = line)
-                api->Log(message);
+            string version = new UTF8Encoding(false, true).GetString(api->FrameworkVersion, (int)api->VersionLength);
+            current = new Framework(api->MainThreadId, version, api->Log);
+            current.Info($"DotaSharp.Core running on .NET {Environment.Version}");
             return 0;
         }
-        catch
+        catch (Exception error)
         {
-            return 2;
+            Report(api->Log, error);
+            current?.Close();
+            current = null;
+            return Failed;
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    public static int Ping(byte* text, uint length)
+    {
+        var session = current;
+        try
+        {
+            if (session == null)
+                return Inactive;
+            if (!session.IsMainThread)
+                return WrongThread;
+            if (length > 4096)
+                session.Logger.Warning("ds_ping exceeds 4096 UTF-8 bytes.");
+            else if (length == 0)
+                session.Logger.Info("pong");
+            else if (text == null)
+                return Invalid;
+            else
+                session.Logger.Info("pong " + new UTF8Encoding(false, true).GetString(text, (int)length));
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Report(null, error);
+            return Failed;
         }
     }
 
     [UnmanagedCallersOnly]
     public static int Shutdown()
     {
-        // Initialize borrows the callback for one synchronous call only.
-        return 0;
+        try
+        {
+            var session = current;
+            if (session == null)
+                return Inactive;
+            if (!session.IsMainThread)
+                return WrongThread;
+            session.Close();
+            current = null;
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Report(null, error);
+            return Failed;
+        }
     }
 }

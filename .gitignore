@@ -3,3 +3,5 @@
 __pycache__/
 /src/managed/**/obj/
 /src/managed/**/bin/
+/tests/Managed/obj/
+/tests/Managed/bin/

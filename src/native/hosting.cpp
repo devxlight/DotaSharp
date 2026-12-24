@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <nethost.h>
 #include <hostfxr.h>
 #include <coreclr_delegates.h>
@@ -17,8 +18,13 @@ namespace
         uint32_t version;
         uint32_t size;
         Log log;
+        const char *frameworkVersion;
+        uint32_t versionLength;
+        uint32_t mainThreadId;
     };
-    static_assert(sizeof(NativeApi) == 16);
+    static_assert(sizeof(NativeApi) == 32);
+    using ManagedPing = int (*)(const char *, uint32_t);
+    ManagedPing pingCore = nullptr;
     using Initialize = int (*)(const NativeApi *);
     using Shutdown = int (*)();
     Shutdown shutdownCore = nullptr;
@@ -45,7 +51,15 @@ namespace
 
 const char *Status() noexcept { return status; }
 
-void Start(Log log) noexcept
+int Ping(const char *text) noexcept
+{
+    if (!pingCore)
+        return 3;
+    // One byte beyond the limit signals oversize without scanning the full input.
+    return pingCore(text, text ? static_cast<uint32_t>(strnlen_s(text, 4097)) : 0);
+}
+
+void Start(Log log, const char *version) noexcept
 {
     if (shutdownCore)
         return;
@@ -68,6 +82,10 @@ void Start(Log log) noexcept
         return Fail(log, "cannot access DotaSharp.Core.dll", GetLastError());
     if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES)
         return Fail(log, "cannot access DotaSharp.Core.deps.json", GetLastError());
+
+    swprintf_s(path, L"%lsDotaSharp.API.dll", directory);
+    if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES)
+        return Fail(log, "cannot access DotaSharp.API.dll", GetLastError());
 
     // Resolve dynamically so missing hosting files cannot block Metamod loading.
     swprintf_s(path, L"%lsnethost.dll", directory);
@@ -125,24 +143,36 @@ void Start(Log log) noexcept
     if (rc != 0 || !init)
         return Fail(log, "cannot bind DotaSharp.Core.Initialize", rc);
 
-    const NativeApi api{1, sizeof(NativeApi), log};
+    void *ping = nullptr;
+    rc = load(assembly, type, L"Ping", UNMANAGEDCALLERSONLY_METHOD, nullptr, &ping);
+    if (rc != 0 || !ping)
+        return Fail(log, "cannot bind DotaSharp.Core.Ping", rc);
+
+    const NativeApi api{2, sizeof(NativeApi), log, version,
+                        static_cast<uint32_t>(strlen(version)), GetCurrentThreadId()};
     rc = reinterpret_cast<Initialize>(init)(&api);
     if (rc != 0)
         return Fail(log, rc == 1 ? "native/managed ABI mismatch" : "managed Initialize failed", rc);
     shutdownCore = reinterpret_cast<Shutdown>(stop);
-    strcpy_s(status, "active (DotaSharp.Core, ABI 1)");
+    pingCore = reinterpret_cast<ManagedPing>(ping);
+    strcpy_s(status, "active (DotaSharp.Core, ABI 2)");
 }
 
-void Stop(Log log) noexcept
+bool Stop(Log log) noexcept
 {
     auto stop = shutdownCore;
-    shutdownCore = nullptr;
-    strcpy_s(status, "inactive");
     if (stop)
     {
         int rc = stop();
         if (rc != 0)
+        {
             Fail(log, "managed Shutdown failed", rc);
+            return false;
+        }
     }
+    pingCore = nullptr;
+    shutdownCore = nullptr;
+    strcpy_s(status, "inactive");
+    return true;
 }
 }

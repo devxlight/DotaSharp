@@ -49,9 +49,12 @@ binary.custom = [builder.tools.Protoc(protoc=target.protoc, sources=[
 ])]
 task, = builder.Add(project)
 core = os.path.join(builder.sourcePath, 'src', 'managed', 'DotaSharp.Core')
+api = os.path.join(builder.sourcePath, 'src', 'managed', 'DotaSharp.API')
 managed = builder.AddCommand(
-    inputs=[os.path.join(core, name) for name in ['DotaSharp.Core.csproj', 'Bootstrap.cs']],
+    inputs=[os.path.join(core, name) for name in ['DotaSharp.Core.csproj', 'Bootstrap.cs', 'Framework.cs']] +
+           [os.path.join(api, name) for name in ['DotaSharp.API.csproj', 'Services.cs']],
     argv=['dotnet', 'build', core, '-c', 'Release', '-o', builder.buildPath],
-    outputs=['DotaSharp.Core.' + suffix for suffix in ['dll', 'deps.json', 'runtimeconfig.json']])
+    outputs=['DotaSharp.API.dll', 'DotaSharp.Core.dll', 'DotaSharp.Core.deps.json',
+             'DotaSharp.Core.runtimeconfig.json'])
 builder.Build('PackageScript', {'dll': task.binary, 'managed': managed,
                                 'nethost': os.path.join(host, 'nethost.dll')})
