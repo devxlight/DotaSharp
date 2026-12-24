@@ -1,8 +1,10 @@
 # DotaSharp handoff
 
 ## Working rules
-- Talk to me in Persian. Everything else (Codex prompts, code, docs, commits) must be
-  in English. Never use Persian in the project or in Codex.
+- Language: this rule depends on who you are. The planning assistant (the Claude
+  chat that leads the project) talks to the user in Persian. Codex and any other
+  coding agent must always reply in English. All prompts, code, comments, logs,
+  docs and commit messages are in English.
 - Do not ask for approval between steps. Give one step, wait for the result, check it, then give the next one.
 - Keep this file current after every step, including test results, so a new chat with another model or account can continue from it.
 - Put every command I must enter separately in its own code block.
