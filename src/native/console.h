@@ -1,6 +1,7 @@
 #pragma once
 #include <charconv>
 #include <cstdio>
+#include <cwchar>
 #include <map>
 #include <string>
 #include <icvar.h>
@@ -10,6 +11,15 @@ static void LogLine(const char *line) noexcept;
 
 namespace plugin_console
 {
+enum class ServerMode { Listen, Dedicated };
+
+static ServerMode DetectMode(int argc, const wchar_t *const *argv) noexcept
+{
+    for (int i = 1; i < argc; ++i)
+        if (_wcsicmp(argv[i], L"-dedicated") == 0) return ServerMode::Dedicated;
+    return ServerMode::Listen;
+}
+
 struct IgnoreCase
 {
     using is_transparent = void;
@@ -28,6 +38,7 @@ struct Entry
     int kind;
     std::string help;
     hosting::Dispatch dispatch = nullptr;
+    FnCommandCallback_t builtin = nullptr;
     bool attached = false;
     ConCommandRef command;
     ConVarRef variable;
@@ -35,6 +46,20 @@ struct Entry
 };
 static std::map<std::string, Entry, IgnoreCase> entries;
 static DWORD mainThread;
+static ServerMode mode;
+
+static const char *CallerRejection(ServerMode server, int slot, int target) noexcept
+{
+    if (slot == -1)
+    {
+        if (target == CT_NO_TARGET ||
+            (server == ServerMode::Dedicated && target == CT_FIRST_SPLITSCREEN_CLIENT))
+            return nullptr;
+        return "rejected: target";
+    }
+    if (server == ServerMode::Dedicated || slot != 0) return "rejected: slot";
+    return target == CT_FIRST_SPLITSCREEN_CLIENT ? nullptr : "rejected: target";
+}
 
 static void Command(const CCommandContext &context, const CCommand &args) noexcept
 {
@@ -50,13 +75,11 @@ static void Command(const CCommandContext &context, const CCommand &args) noexce
     };
 
     if (GetCurrentThreadId() != mainThread) return log("rejected: wrong thread");
-    // Slot 0 assumes a listen-server host and may be remote on a dedicated server.
-    if (slot != -1 && slot != 0) return log("rejected: slot");
-    if (target != (slot == -1 ? CT_NO_TARGET : CT_FIRST_SPLITSCREEN_CLIENT))
-        return log("rejected: target");
+    if (auto reason = CallerRejection(mode, slot, target)) return log(reason);
     if (argc < 1) return log("rejected: missing command name");
     auto it = entries.find(name);
     if (it == entries.end() || it->second.kind) return log("rejected: unknown entry");
+    if (it->second.builtin) return it->second.builtin(context, args);
     if (!it->second.dispatch) return log("rejected: no dispatch");
 
     it->second.dispatch(it->first.c_str(), -1, argc, args.ArgV());
@@ -140,6 +163,7 @@ static void Detach(Entry &entry) noexcept
     if (!entry.attached) return;
     entry.attached = false;
     entry.dispatch = nullptr;
+    entry.builtin = nullptr;
     if (entry.kind) g_pCVar->UnregisterConVarCallbacks(entry.variable);
     else g_pCVar->UnregisterConCommandCallbacks(entry.command);
 }
@@ -151,7 +175,7 @@ static void DetachAll() noexcept
 }
 
 static const char *Execute(int op, const char *name, const char *help, const char *text,
-                           hosting::Dispatch dispatch, FnCommandCallback_t callback) noexcept
+                           hosting::Dispatch dispatch, FnCommandCallback_t builtin) noexcept
 {
     try
     {
@@ -195,7 +219,7 @@ static const char *Execute(int op, const char *name, const char *help, const cha
                 ConCommandCreation_t info;
                 info.m_pszName = key;
                 info.m_pszHelpString = entry.help.c_str();
-                info.m_CBInfo = ConCommandCallbackInfo_t(callback);
+                info.m_CBInfo = ConCommandCallbackInfo_t(&Command);
                 entry.command = g_pCVar->RegisterConCommand(info, Flags);
                 if (!entry.command.IsValidRef()) return "Command registration failed";
                 break;
@@ -209,6 +233,7 @@ static const char *Execute(int op, const char *name, const char *help, const cha
         if (op < 5 && result && !*result)
         {
             entry.dispatch = dispatch;
+            entry.builtin = builtin;
             entry.attached = true;
         }
         return result;
@@ -219,7 +244,7 @@ static const char *Execute(int op, const char *name, const char *help, const cha
 static const char *Call(int op, const char *name, const char *help, const char *text,
                         hosting::Dispatch dispatch) noexcept
 {
-    return Execute(op, name, help, text, dispatch, &Command);
+    return Execute(op, name, help, text, dispatch, nullptr);
 }
 
 struct Builtin
@@ -229,7 +254,7 @@ struct Builtin
     FnCommandCallback_t callback;
 };
 
-static bool Attach(ICvar *registry, const Builtin *commands, size_t count,
+static bool Attach(ICvar *registry, ServerMode server, const Builtin *commands, size_t count,
                    char *error, size_t maxlen) noexcept
 {
     static ICvar *owner = nullptr;
@@ -239,6 +264,7 @@ static bool Attach(ICvar *registry, const Builtin *commands, size_t count,
         return false;
     }
     owner = g_pCVar = registry;
+    mode = server;
     mainThread = GetCurrentThreadId();
     for (size_t i = 0; i < count; ++i)
     {

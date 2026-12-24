@@ -25,6 +25,22 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
+- Milestone 6 is pending in-game verification of dedicated startup and
+  console dispatch with the new shared caller check. Remote clients remain
+  unverified. Retest `ds_version`, `ds_ping hello`, `ds_dotnet`,
+  `ds_plugins list` and `ds_hello Light` on both local server modes.
+- Dedicated observation at `2676f6e` on Windows x64, Dota build 7052.
+  `meta list` showed dotasharp and `ds_version` responded before built-ins
+  had caller checks. `ds_hello Light` logged
+  `slot=-1 target=0 argc=2: rejected: target`. Launch arguments used:
+
+  ```text
+  -dedicated -insecure -console -condebug -dx11 +sv_cheats 1 +sv_hibernate_when_empty 0 +dota_surrender_on_disconnect 0 +dota_auto_surrender_all_disconnected_timeout 100000 +map dota
+  ```
+
+  Without `sv_hibernate_when_empty 0` the empty server quit immediately.
+  Without the surrender settings the empty match ended after 60 seconds.
+  These are local test settings only.
 - Milestones 1-4 were verified on a running Dota 2 server at commit `fefaae1`.
 - Milestone 5 verified on a **local listen server only** at `2676f6e` with
   `map dota`, build 7052. The remote client check remains unverified in milestone 6.
@@ -42,7 +58,7 @@ Testing is limited to a local server.
 - At `6e92367`, `ds_hello "Dota server"` and `ds_hello Light` were silent with
   HelloPlugin loaded. At `6a38a3a`, the listen-server host console on `map dota`
   confirmed the cause with `Command ds_hello slot=0 target=0 argc=2: rejected: slot`.
-- The native fix accepts only (-1, CT_NO_TARGET) and (0, 0) as (slot, target).
+- The listen-server fix accepts (-1, CT_NO_TARGET) and (0, 0) as (slot, target).
   Both dispatch as slot -1, preserving the managed API, ABI 3 and `Caller.IsServer`.
   Only rejections are logged.
 - Passed at `fb6cff2` on a listen server with `map dota`. `ds_hello "Dota server"`
@@ -116,10 +132,12 @@ for the same ICvar instance. This relies on stable access indices. An ABI
 mismatch in the game can crash the process despite exception handling.
 
 ## Open issues
-- Treating slot 0 with target 0 as the server console assumes a listen server.
-  On a dedicated server slot 0 may be a remote player. It is unverified whether
-  the engine forwards client commands registered without `FCVAR_CLIENT_CAN_EXECUTE`.
-  Resolve before any dedicated or multiplayer use.
+- Dedicated mode now rejects slot 0 and accepts only slot -1 with target 0
+  or CT_NO_TARGET. Verify [caller rules](PLUGINS.md#console-api) in game.
+  Remote forwarding without `FCVAR_CLIENT_CAN_EXECUTE` is unknown. Verify
+  the first remote player cannot run server commands before multiplayer use.
+- Dedicated startup logged `Could not PreloadLibrary ... Access violation`
+  for DotaSharp and .NET assemblies. Cause and impact are unknown.
 - GetServerGlobals may have a vtable mismatch between the SDK (alliedmodders/s2sdk,
   dota) and the game. Verify before milestone 6.
 - The root cause of the empty GetGameDir result is not proven.

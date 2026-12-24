@@ -93,13 +93,21 @@ Names match `[A-Za-z_][A-Za-z0-9_]{0,62}` and are case insensitive. Use a
 plugin prefix. Duplicate names across commands and variables throw
 InvalidOperationException. Invalid names throw ArgumentException.
 
-Commands accept only slot -1 with `CT_NO_TARGET` or slot 0 with target 0
-(the observed listen-server host console). Both reach managed code as slot -1
-with `Caller.IsServer` true. Other combinations are logged and rejected.
+Plugin commands and `ds_version`, `ds_ping`, `ds_dotnet` and `ds_plugins`
+share one caller check. DotaSharp parses the Windows process arguments at
+load and matches a whole `-dedicated` token case-insensitively. This avoids
+matching text inside paths or longer options. Parsing failure stops loading.
 
-Use this only on a local listen server. Slot 0 may belong to a remote player
-on a dedicated server. Whether the engine forwards client commands registered
-without `FCVAR_CLIENT_CAN_EXECUTE` is unverified. Do not rely on
+| Launch mode | Accepted (slot, target) pairs |
+| --- | --- |
+| Dedicated (`-dedicated`) | (-1, CT_NO_TARGET), (-1, 0) |
+| Listen (no `-dedicated`) | (-1, CT_NO_TARGET), (0, 0) |
+
+Other pairs are logged and rejected. Slot 0 may be a remote player on a
+dedicated server. Accepted plugin commands still reach ABI 3 as slot -1
+with `Caller.IsServer` true. Dedicated startup and console handling await
+in-game retesting. Remote forwarding without `FCVAR_CLIENT_CAN_EXECUTE`
+remains unverified. Use only for local tests. Do not rely on
 `Caller.IsServer` for authentication.
 
 `IConVar<T>.Value` reads and writes bool, int, finite float or string.

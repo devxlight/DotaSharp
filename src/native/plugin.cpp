@@ -2,6 +2,7 @@
 #include <stdio.h>
 #define NOMINMAX
 #include <windows.h>
+#include <shellapi.h>
 #include <charconv>
 #include <map>
 #include <string>
@@ -91,7 +92,17 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
         {"ds_plugins", "Manage DotaSharp plugins: list | load | unload | reload", Plugins},
         {"ds_version", "Print the DotaSharp version and commit.", Version},
     };
-    if (!plugin_console::Attach(cvar, commands, _countof(commands), error, maxlen))
+    // Parse Windows quoting once per load. Never assume listen mode on parser failure.
+    int argc = 0;
+    auto argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!argv)
+    {
+        if (error) std::snprintf(error, maxlen, "Cannot parse Dota launch arguments");
+        return false;
+    }
+    const auto mode = plugin_console::DetectMode(argc, argv);
+    LocalFree(argv);
+    if (!plugin_console::Attach(cvar, mode, commands, _countof(commands), error, maxlen))
         return false;
     PrintVersion();
     hosting::Start(LogLine, GetVersion(), plugin_console::Call);

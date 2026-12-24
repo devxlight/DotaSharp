@@ -14,9 +14,10 @@ constexpr int CT_NO_TARGET = -1, CT_FIRST_SPLITSCREEN_CLIENT = 0;
 inline DWORD GetCurrentThreadId() { return 1; }
 struct CCommandContext
 {
-    CCommandContext GetPlayerSlot() const { return {}; }
-    int Get() const { return -1; }
-    int GetTarget() const { return CT_NO_TARGET; }
+    int slot = -1, target = CT_NO_TARGET;
+    CCommandContext GetPlayerSlot() const { return *this; }
+    int Get() const { return slot; }
+    int GetTarget() const { return target; }
 };
 struct CCommand
 {

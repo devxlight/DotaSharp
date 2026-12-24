@@ -1,6 +1,11 @@
 #include "console.h"
 
-static void LogLine(const char *) noexcept { assert(false); }
+static int rejections;
+static void LogLine(const char *line) noexcept
+{
+    assert(strstr(line, "Command ds_") && strstr(line, " argc=1: rejected: "));
+    ++rejections;
+}
 static int builtinCalls, managedCalls;
 static void BuiltinCommand(const CCommandContext &, const CCommand &) { ++builtinCalls; }
 static void Dispatch(const char *, int slot, int, const char **)
@@ -18,7 +23,12 @@ int main()
         {"ds_dotnet", "", BuiltinCommand}, {"ds_ping", "", BuiltinCommand},
         {"ds_plugins", "", BuiltinCommand}, {"ds_version", "", BuiltinCommand}
     };
-    auto attach = [&] { return Attach(&registry, commands, 4, error, sizeof(error)); };
+    const wchar_t *args[] = {L"-dedicated", L"folder -dedicated", L"-dedicatedX", L"-DEDICATED"};
+    assert(DetectMode(3, args) == ServerMode::Listen);
+    assert(DetectMode(4, args) == ServerMode::Dedicated);
+    auto attach = [&](ServerMode server = ServerMode::Listen) {
+        return Attach(&registry, server, commands, 4, error, sizeof(error));
+    };
     auto add = [](int kind, const char *name) {
         auto result = Call(kind, name, "", "1", Dispatch);
         assert(result);
@@ -50,7 +60,28 @@ int main()
         for (auto &[name, ref] : registry.commands) assert(!ref.callback && !ref.registration);
         assert(!registry.variables.at("ds_greeting").registration);
     }
-    assert(!Attach(&other, commands, 4, error, sizeof(error)));
+    assert(!rejections);
+    for (auto server : {ServerMode::Listen, ServerMode::Dedicated})
+    {
+        assert(attach(server));
+        assert(add(0, "ds_hello"));
+        for (int slot : {-2, -1, 0, 1})
+        for (int target : {-2, CT_NO_TARGET, 0, 1})
+        {
+            bool allowed = (slot == -1 && target == CT_NO_TARGET) ||
+                (target == 0 && slot == (server == ServerMode::Dedicated ? -1 : 0));
+            builtinCalls = managedCalls = rejections = 0;
+            CCommandContext context{slot, target};
+            for (auto &cmd : commands)
+                registry.commands.at(cmd.name).callback(context, {cmd.name});
+            registry.commands.at("ds_hello").callback(context, {"ds_hello"});
+            assert(builtinCalls == (allowed ? 4 : 0));
+            assert(managedCalls == (allowed ? 1 : 0));
+            assert(rejections == (allowed ? 0 : 5));
+        }
+        DetachAll();
+    }
+    assert(!Attach(&other, ServerMode::Listen, commands, 4, error, sizeof(error)));
     registry.commands["ds_hello"].callback = BuiltinCommand;
     registry.variables["ds_greeting"].index = 103;
     assert(attach());

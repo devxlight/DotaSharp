@@ -5,9 +5,8 @@ listen servers and online dedicated servers, initially on Windows x64.
 CounterStrikeSharp guides the feature set and developer experience. Validate
 each interface, event, layout and calling convention against Dota itself.
 
-Only local listen-server testing is authorized today. Dedicated support is
-unverified. Slot 0 can be a remote player. Do not deploy the current caller
-rule to multiplayer or expose a server to the Internet.
+Limit testing to local servers. Dedicated support and remote caller behavior
+remain unverified. Do not expose a server to the Internet.
 
 ## Foundations
 
@@ -33,9 +32,12 @@ with each new API.
 
 ## Server modes and engine services
 
-6. **Dedicated feasibility and caller safety (unverified).** Once separately
-   authorized, use an isolated dedicated server and a second client. Verify
-   startup, map load, plugin reload and shutdown. Compare listen host, dedicated
+6. **Dedicated feasibility and caller safety (unverified).** At `2676f6e`
+   on build 7052, the dedicated console supplied (-1, 0) and plugin commands
+   rejected it. Verify startup and console handling only after retesting the
+   shared check in game with all four built-ins and HelloPlugin. Verify map
+   load, plugin reload and shutdown. Remote testing remains separate and
+   requires a second client. Compare listen host, dedicated
    console and remote clients including the first player in slot 0. Record
    slot, target, forwarding with the current command flags and actual dispatch
    for each. Check built-ins as well as plugin commands. Require a reliable
