@@ -8,12 +8,12 @@
 - Do not ask for approval between steps. Give one step, wait for the result, check it, then give the next one.
 - Keep this file current after every step, including test results, so a new chat with another model or account can continue from it.
 - Put every command I must enter separately in its own code block.
-- You decide when to use Codex and write the prompt. I use the Codex CLI.
-- Before asking me to install a build, clone the repo and review the new commits.
+- Codex owns the verification loop below. Ask for user action only at a blocker.
 - State exact paths and commands. Do not assume I know git.
 
 ## Goal
-A CounterStrikeSharp-like C# server plugin framework for Dota 2 (Windows x64).
+A CounterStrikeSharp-like C# framework for LAN listen servers and online
+dedicated Dota 2 servers on Windows x64. Dedicated support is unverified.
 Testing is only on a local server, launched with -insecure -console.
 
 ## Locations
@@ -46,9 +46,15 @@ Testing is only on a local server, launched with -insecure -console.
   `ds_hello Light` printed "Welcome, Light!". `ds_plugins reload HelloPlugin`
   unloaded the plugin, collected the old context and loaded it again. The
   greeting remained "Welcome".
-- Meta reload fix implemented, awaiting [in-game verification](PLUGINS.md#framework-reload).
-  Restart Dota with the new build before testing. Managed API, ABI and plugin
-  tests passed locally. The Windows CI job now tests simulated ICvar reloads.
+- Closed the Meta reload name collision reported at `6e92367`
+  (`ds_greeting: Engine console name already exists`). At `8975d36` on a
+  listen server with `map dota`, Dota server build 7052, five consecutive
+  `meta unload` / `meta load` cycles passed without collision or crash.
+  After cycle five, `ds_greeting "Final"` logged one change, `ds_hello Light`
+  printed "Final, Light!" and the plugin list showed one plugin.
+- The new end-to-end automation has no game result yet. GitHub CLI was
+  missing at preflight. Install it and authenticate for Actions downloads.
+  The build 7052 observations above are from the prior manual run.
 - Roadmap: docs/ROADMAP.md. Project rules: AGENTS.md.
 
 ## History
@@ -99,10 +105,6 @@ mismatch in the game can crash the process despite exception handling.
   On a dedicated server slot 0 may be a remote player. It is unverified whether
   the engine forwards client commands registered without `FCVAR_CLIENT_CAN_EXECUTE`.
   Resolve before any dedicated or multiplayer use.
-- At `6e92367`, after `meta unload dotasharp` and
-  `meta load addons/dotasharp/bin/win64/dotasharp`, HelloPlugin failed to load
-  with `ds_greeting: Engine console name already exists`. Keep open until repeated
-  cycles pass with HelloPlugin and all four built-ins.
 - GetServerGlobals may have a vtable mismatch between the SDK (alliedmodders/s2sdk,
   dota) and the game. Verify before milestone 6.
 - The root cause of the empty GetGameDir result is not proven.
@@ -111,9 +113,25 @@ mismatch in the game can crash the process despite exception handling.
 - The game console reported a newer server version (7052 local, 7054 on GC), but
   Steam showed no update.
 
-## In-game smoke test
-map dota, ds_dotnet, ds_version, ds_ping hello, meta unload dotasharp,
-meta load addons/dotasharp/bin/win64/dotasharp, ds_ping hello
+## Verification loop
+1. Review and test changes, commit and push to main. Wait for the successful
+   Windows workflow for that exact SHA. Never substitute the latest artifacts.
+2. Check for an existing Dota process. If present, ask the user to close it.
+   Run `tests/ListenServer.ps1 -RunId <id>` from the repo root. It checks
+   the run against HEAD, stages both artifacts and installs only their files
+   under the game directory above. Steam must already be running.
+3. Use only a local listen server with `-insecure -console -condebug` and
+   `map dota`. Once the map is ready, run the generated console batch once.
+   If console input cannot be targeted reliably, stop and give the user the
+   exact console command. Never send keystrokes to an unverified window.
+4. Read the fresh console log. Check build, commit, ping, convar changes,
+   greetings, plugin unload/collection/reload and Meta unload/load. Check
+   for duplicate output and errors. Report each result with matching lines,
+   missing evidence and any visual checks. Record results here. Close only
+   the process started by this run.
+5. Never update Steam or Dota or edit gameinfo.gi. Stop if any is required,
+   a tool or login is missing, or automation is unreliable. Report the
+   specific user action needed to resume.
 
 ## Backup
 D:\Projects\addons-backup holds the addons folder from before the second Metamod fix.
