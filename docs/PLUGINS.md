@@ -137,20 +137,24 @@ with HelloPlugin and `map dota`, repeat this cycle at least three times.
 
 ## Milestone 5 server checks
 
+Verified at `2676f6e` on build 7052 with `map dota` on a local listen server
+only. Remote client behavior remains unverified in milestone 6.
+
 With HelloPlugin installed, run `ds_hello "Dota server"`, then
 `ds_greeting "Welcome"`. Expect one change log and a new greeting on the
-next command. Defer remote caller tests to milestone 6. Reload twice,
+next command. Reload twice,
 checking one callback per action and collection each time. Unload and confirm
 neither command invocation nor convar edits reach the plugin.
 
-For the remaining local checks, install the separate `TestPlugins` artifact
+To repeat the convar and failed-load checks, install the separate `TestPlugins` artifact
 alongside HelloPlugin and the framework from the same run. Start a fresh
 local game with `-insecure -console -dx11`, run `map dota` and wait for the map.
 
-1. Expect an intentional ThrowingPlugin load failure after registering
+1. Run `ds_plugins load ThrowingPlugin`. Expect an intentional failure after registering
    `ds_test_throw` and a collected context. `ds_plugins list` should show
    HelloPlugin and TestPlugin only. Run `ds_test_throw`. An engine diagnostic
-   is acceptable, but no plugin callback or FAIL line should appear.
+   is acceptable, but no plugin callback or FAIL line should appear. Verify
+   the plugin list is unchanged.
 2. Run `ds_hello Light` to confirm HelloPlugin still responds. Set
    `ds_test_bool 1`, `ds_test_int 12`, `ds_test_float 3.5` and
    `ds_test_string "manual check"` individually. Expect one old/new log per edit.

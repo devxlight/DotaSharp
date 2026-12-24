@@ -24,13 +24,12 @@ with each new API.
    off-thread engine calls and report managed exceptions without stopping Dota.
 4. **Plugin lifecycle (verified).** Discover HelloPlugin, replace it while
    running, reload the new version and collect the previous load context.
-5. **Commands and convars (partially verified).** Verify quoted arguments,
-   one notification per change, retained values across plugin reload and
-   repeated framework reloads without collisions. These passed on a listen
-   server through 8975d36. Finish [local checks](PLUGINS.md#milestone-5-server-checks)
-   with bool, int, float and string reads and writes from both sides, collision
-   refusal and a throwing Load that leaves no callbacks or retained context.
-   The remote caller check belongs to milestone 6.
+5. **Commands and convars (verified on a local listen server only).**
+   Quoted arguments, retained values and repeated framework reloads passed.
+   The [local checks](PLUGINS.md#milestone-5-server-checks) completed at
+   `2676f6e` on build 7052 with one notification per change, C# round trips
+   for all four types, collision refusal and cleanup after a throwing Load.
+   The remote client check remains unverified in milestone 6.
 
 ## Server modes and engine services
 

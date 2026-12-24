@@ -26,15 +26,19 @@ Testing is limited to a local server.
 
 ## Status
 - Milestones 1-4 were verified on a running Dota 2 server at commit `fefaae1`.
-- Milestone 5 partially verified at `6e92367` on a listen server with `map dota`.
+- Milestone 5 verified on a **local listen server only** at `2676f6e` with
+  `map dota`, build 7052. The remote client check remains unverified in milestone 6.
+  - Only HelloPlugin and TestPlugin were active. Console edits to bool, int,
+    float and string each logged one change. Both `ds_test_run` calls logged
+    four changes and five PASS lines each.
+  - Registration of `sv_cheats` was refused. Its value was false before and after.
+  - `ds_plugins load ThrowingPlugin` failed with the intentional exception.
+    Its context was collected, `ds_test_throw` did nothing and the plugin list
+    was unchanged. See [the server checklist](PLUGINS.md#milestone-5-server-checks).
+- Earlier milestone 5 checks at `6e92367` on a listen server with `map dota`.
   `ds_dotnet` reported active, ABI 3. Console edits to `ds_greeting` raised
   `ValueChanged`. Separate `ds_plugins unload HelloPlugin` and
   `ds_plugins load HelloPlugin` worked and the old load context was collected.
-- The separate `TestPlugins` artifact contains TestPlugin and ThrowingPlugin.
-  Managed tests passed for repeated writes, collision refusal and failed-load
-  cleanup. [In-game checks](PLUGINS.md#milestone-5-server-checks) are pending
-  for all four types, unchanged `sv_cheats` and a throwing `Load`. The remote
-  client check remains unverified (no second client) and moves to milestone 6.
 - At `6e92367`, `ds_hello "Dota server"` and `ds_hello Light` were silent with
   HelloPlugin loaded. At `6a38a3a`, the listen-server host console on `map dota`
   confirmed the cause with `Command ds_hello slot=0 target=0 argc=2: rejected: slot`.

@@ -1,8 +1,8 @@
 # DotaSharp
 
 DotaSharp is a server-side C# framework in development for Dota 2 on Windows x64.
-Milestones 1-4 were verified on a running Dota 2 server at `fefaae1`, including
-C# plugin loading and manual hot reload. See the [plugin guide](docs/PLUGINS.md)
+Milestones 1-5 are verified on a local listen server. Remote client behavior
+and dedicated support remain unverified. See the [plugin guide](docs/PLUGINS.md)
 for the separate HelloPlugin artifact and `ds_plugins` commands, or the
 [roadmap](docs/ROADMAP.md) for planned features.
 
@@ -29,7 +29,8 @@ addons/dotasharp/bin/win64/DotaSharp.Core.runtimeconfig.json
 
 ## Commands and convars
 
-Milestone 5 awaits in-game verification. HelloPlugin adds `ds_hello "Dota server"`
+Milestone 5 passed on build 7052 at `2676f6e` for a local listen server only.
+HelloPlugin adds `ds_hello "Dota server"`
 and a string convar, `ds_greeting`. See the [console API](docs/PLUGINS.md#console-api)
 for caller restrictions, cleanup and engine limitations.
 
