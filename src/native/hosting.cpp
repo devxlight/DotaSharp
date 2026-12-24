@@ -99,6 +99,16 @@ void Start(Log log) noexcept
         if (context) close(context);
         return Fail(log, "check runtimeconfig and compatible .NET 10 x64 runtime", rc);
     }
+    // hostfxr tracks the active runtime in module globals. Preserve them even
+    // when Metamod unloads this plugin. The temporary LoadLibrary ref is balanced.
+    HMODULE pinned = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                            reinterpret_cast<LPCWSTR>(fxr.handle), &pinned))
+    {
+        DWORD error = GetLastError();
+        close(context);
+        return Fail(log, "cannot pin hostfxr for reload", error);
+    }
     void *delegate = nullptr;
     rc = get(context, hdt_load_assembly_and_get_function_pointer, &delegate);
     close(context);

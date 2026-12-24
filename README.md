@@ -28,6 +28,7 @@ addons/dotasharp/bin/win64/DotaSharp.Core.runtimeconfig.json
 
 The plugin resolves files beside its own DLL. nethost locates the installed
 hostfxr, which selects a compatible runtime using the runtime configuration.
+The plugin pins hostfxr so its runtime state survives Metamod unload.
 Closing the host context leaves .NET running for the process lifetime.
 Reload reuses the runtime and calls Initialize again. **Restart the game
 before replacing managed DLLs.**
