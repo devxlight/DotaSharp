@@ -50,16 +50,27 @@ jobs:
         working-directory: dotasharp
         run: dotnet run --project tests/Managed -c Release
 
+      - name: Test plugins and publish sample
+        working-directory: dotasharp
+        run: ./tests/Plugins.ps1
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: HelloPlugin
+          path: dotasharp/build/sample
+          if-no-files-found: error
+
       - name: Test hosting outside Dota
         working-directory: dotasharp
         shell: cmd
         run: |
           for /f "delims=" %%i in ('"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath') do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
-          mkdir build\smoke
-          copy build\package\addons\dotasharp\bin\win64\* build\smoke\
+          mkdir build\smoke\addons\dotasharp\bin\win64
+          xcopy /E /I build\sample\addons build\smoke\addons || exit /b 1
+          copy build\package\addons\dotasharp\bin\win64\* build\smoke\addons\dotasharp\bin\win64\
           cl /std:c++20 /MT /Isrc\native /I"%DOTNET_ROOT%\packs\Microsoft.NETCore.App.Host.win-x64\10.0.0\runtimes\win-x64\native" tests\hosting.cpp /Fosmoke.obj /c || exit /b 1
-          cl /std:c++20 /MT /Isrc\native /I"%DOTNET_ROOT%\packs\Microsoft.NETCore.App.Host.win-x64\10.0.0\runtimes\win-x64\native" src\native\hosting.cpp smoke.obj /Fe:build\smoke\test.exe || exit /b 1
-          cd build\smoke
+          cl /std:c++20 /MT /Isrc\native /I"%DOTNET_ROOT%\packs\Microsoft.NETCore.App.Host.win-x64\10.0.0\runtimes\win-x64\native" src\native\hosting.cpp smoke.obj /Fe:build\smoke\addons\dotasharp\bin\win64\test.exe || exit /b 1
+          cd build\smoke\addons\dotasharp\bin\win64
           test.exe
 
       - uses: actions/upload-artifact@v7

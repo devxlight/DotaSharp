@@ -23,8 +23,9 @@ namespace
         uint32_t mainThreadId;
     };
     static_assert(sizeof(NativeApi) == 32);
-    using ManagedPing = int (*)(const char *, uint32_t);
-    ManagedPing pingCore = nullptr;
+    using ManagedCommand = int (*)(const char *, uint32_t);
+    ManagedCommand pingCore = nullptr;
+    ManagedCommand pluginsCore = nullptr;
     using Initialize = int (*)(const NativeApi *);
     using Shutdown = int (*)();
     Shutdown shutdownCore = nullptr;
@@ -57,6 +58,13 @@ int Ping(const char *text) noexcept
         return 3;
     // One byte beyond the limit signals oversize without scanning the full input.
     return pingCore(text, text ? static_cast<uint32_t>(strnlen_s(text, 4097)) : 0);
+}
+
+int Plugins(const char *text) noexcept
+{
+    if (!pluginsCore)
+        return 3;
+    return pluginsCore(text, text ? static_cast<uint32_t>(strnlen_s(text, 4097)) : 0);
 }
 
 void Start(Log log, const char *version) noexcept
@@ -148,13 +156,19 @@ void Start(Log log, const char *version) noexcept
     if (rc != 0 || !ping)
         return Fail(log, "cannot bind DotaSharp.Core.Ping", rc);
 
+    void *plugins = nullptr;
+    rc = load(assembly, type, L"Plugins", UNMANAGEDCALLERSONLY_METHOD, nullptr, &plugins);
+    if (rc != 0 || !plugins)
+        return Fail(log, "cannot bind DotaSharp.Core.Plugins", rc);
+
     const NativeApi api{2, sizeof(NativeApi), log, version,
                         static_cast<uint32_t>(strlen(version)), GetCurrentThreadId()};
     rc = reinterpret_cast<Initialize>(init)(&api);
     if (rc != 0)
         return Fail(log, rc == 1 ? "native/managed ABI mismatch" : "managed Initialize failed", rc);
     shutdownCore = reinterpret_cast<Shutdown>(stop);
-    pingCore = reinterpret_cast<ManagedPing>(ping);
+    pluginsCore = reinterpret_cast<ManagedCommand>(plugins);
+    pingCore = reinterpret_cast<ManagedCommand>(ping);
     strcpy_s(status, "active (DotaSharp.Core, ABI 2)");
 }
 
@@ -171,6 +185,7 @@ bool Stop(Log log) noexcept
         }
     }
     pingCore = nullptr;
+    pluginsCore = nullptr;
     shutdownCore = nullptr;
     strcpy_s(status, "inactive");
     return true;

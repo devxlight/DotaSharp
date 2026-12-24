@@ -9,12 +9,11 @@ repeat affected checks after game updates.
    `ds_version`, unload and reload.
 2. **.NET hosting.** Verified hosting, `ds_dotnet`, `ds_version`, unload and
    reload on a running Dota 2 server.
-3. **Managed API.** Implemented DotaSharp.API services, ABI 2, thread checks,
-   exception diagnostics and the `ds_ping` round trip. In-game verification
-   pending using the [smoke test](../README.md#smoke-test).
-4. **Plugin loading and hot reload.** Isolate dependencies in collectible load
-   contexts. Release callbacks and resources on unload. Verify repeated reloads
-   leave one active instance and allow old contexts to be collected.
+3. **Managed API.** Verified DotaSharp.API services, ABI 2, thread checks,
+   exception diagnostics and the `ds_ping` round trip on a running Dota 2 server.
+4. **Plugin loading and hot reload.** Implemented `IPlugin`, startup discovery,
+   isolated shadow copies, `ds_plugins` and unload collection checks.
+   [In-game verification](PLUGINS.md#in-game-verification) is pending.
 5. **Commands and convars.** Add registration, argument parsing, caller checks,
    typed values and change callbacks. Remove registrations with their owner.
 6. **Game events and timers.** Verify Dota event names and fields. Schedule

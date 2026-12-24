@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 using DotaSharp.Core;
 using Api = DotaSharp.Core.Bootstrap.NativeApi;
 
-internal static unsafe class Program
+internal static unsafe partial class Program
 {
     private static readonly List<string> Lines = new();
     private static readonly delegate* unmanaged<Api*, int> Init = &Bootstrap.Initialize;
@@ -21,8 +21,13 @@ internal static unsafe class Program
         if (!ok) throw new Exception(check);
     }
 
-    private static void Main()
+    private static void Main(string[] args)
     {
+        if (args is ["plugins"])
+        {
+            TestPlugins();
+            return;
+        }
         Check(sizeof(Api) == 32 && Init(null) == 1);
         byte* version = stackalloc byte[2] { 118, 51 };
         Api api = new() { Version = 1, Size = 32, Log = &Log, MainThreadId = Framework.GetCurrentThreadId(),

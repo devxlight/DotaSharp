@@ -1,8 +1,9 @@
 # DotaSharp
 
 DotaSharp is a server-side C# framework in development for Dota 2 on Windows x64.
-Milestone 3 exposes managed services and a console round trip. Game hooks and user
-plugin loading are outside this milestone. See the [roadmap](docs/ROADMAP.md).
+Milestone 4 adds C# plugins and manual hot reload. See the [plugin guide](docs/PLUGINS.md)
+for the separate HelloPlugin artifact and `ds_plugins` commands, or the
+[roadmap](docs/ROADMAP.md) for planned features.
 
 ## Build and install
 
@@ -32,16 +33,16 @@ hostfxr, which selects a compatible runtime using the runtime configuration.
 The plugin pins hostfxr so its runtime state survives Metamod unload.
 Closing the host context leaves .NET running for the process lifetime.
 Reload reuses the runtime and calls Initialize again. **Restart the game
-before replacing managed DLLs.**
+before replacing framework DLLs.** Plugin DLLs can be replaced live.
 
 ### Managed services
 
-Future plugins reference only DotaSharp.API (net10.0). Core implements
+Plugins reference only DotaSharp.API (net10.0). Core implements
 `IFramework` for one load session. `Version` matches the native version including
 the commit. `IsMainThread` checks the Windows thread that loaded the plugin.
 Both are safe to query from workers while active. `Logger` supplies an
 `ILogger` with synchronous `Info(string)`, `Warning(string)` and `Error(string)`.
-Logging on a worker throws InvalidOperationException. After shutdown the
+Logging on a worker throws InvalidOperationException. After plugin unload or host shutdown the
 thread check returns false and other service calls throw ObjectDisposedException.
 
 ### Native contract
@@ -60,10 +61,12 @@ Initialize borrows a table with the following fields in order.
 
 Callers supply readable storage including at least the 8-byte header.
 An incompatible layout or signature requires a version bump. Initialize,
-Ping, Shutdown and the log callback run synchronously on the game main
+Ping, Plugins, Shutdown and the log callback run synchronously on the game main
 thread. Lifecycle calls are serialized. Core retains only the callback pointer
 until Shutdown and clears it before unload. The native side drops its managed
 entry points after successful Shutdown. No call transfers ownership.
+
+Plugins accepts up to 4096 UTF-8 bytes using the same borrowed pointer and length as Ping. It reports command errors through the console.
 
 Ping borrows a byte pointer and uint32 length for the call. A zero length
 allows null and yields `pong`. Above 4096 bytes Core warns without decoding.
@@ -88,12 +91,13 @@ tests. CI also runs a native host against a copy of the packaged binaries.
 3. Try `ds_ping`, `ds_ping hello world`, non-ASCII text and a long argument.
    Expect one pong response per call, possibly split across lines. The game
    console may limit input before it reaches DotaSharp.
-4. Run `meta unload dotasharp`. All three commands should disappear. Run
+4. Run `meta unload dotasharp`. All four commands should disappear. Run
    `meta load addons/dotasharp/bin/win64/dotasharp` and repeat steps 2 and 3.
 5. With the game stopped, temporarily rename the runtimeconfig file. Relaunch
    and check that `ds_dotnet` reports the missing file and `ds_version` works.
    Restore the file and restart. Repeat on a machine without .NET 10 x64
    to check the runtime diagnostic.
+6. Follow the [plugin smoke test](docs/PLUGINS.md#in-game-verification).
 
 ## Attribution
 

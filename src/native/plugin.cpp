@@ -47,6 +47,13 @@ CON_COMMAND_F(ds_ping, "Send text to DotaSharp.Core.", FCVAR_NONE)
         META_CONPRINTF("[DotaSharp] ds_ping failed (status %d). Check ds_dotnet.\n", result);
 }
 
+CON_COMMAND_F(ds_plugins, "Manage DotaSharp plugins: list | load | unload | reload", FCVAR_NONE)
+{
+    int result = hosting::Plugins(args.ArgS());
+    if (result != 0)
+        META_CONPRINTF("[DotaSharp] ds_plugins failed (status %d). Check ds_dotnet.\n", result);
+}
+
 static void PrintVersion()
 {
     META_CONPRINTF("[DotaSharp] loaded %s\n", g_DotaSharp.GetVersion());

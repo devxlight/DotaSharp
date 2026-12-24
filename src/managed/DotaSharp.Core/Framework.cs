@@ -56,6 +56,8 @@ internal sealed unsafe class Framework : IFramework, ILogger
         } while (!remaining.IsEmpty);
     }
 
+    internal Framework CreateScope() => new(threadId, version, log);
+
     internal void Close()
     {
         disposed = true;

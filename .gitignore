@@ -5,3 +5,7 @@ __pycache__/
 /src/managed/**/bin/
 /tests/Managed/obj/
 /tests/Managed/bin/
+/examples/**/bin/
+/examples/**/obj/
+/tests/Fixtures/**/bin/
+/tests/Fixtures/**/obj/

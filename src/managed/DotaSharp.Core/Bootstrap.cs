@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using DotaSharp.API;
@@ -9,6 +10,7 @@ public static unsafe class Bootstrap
 {
     private const int Invalid = 1, Failed = 2, Inactive = 3, WrongThread = 4;
     private static volatile Framework current;
+    private static PluginManager plugins;
     internal static IFramework Services => current;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -52,7 +54,10 @@ public static unsafe class Bootstrap
 
             string version = new UTF8Encoding(false, true).GetString(api->FrameworkVersion, (int)api->VersionLength);
             current = new Framework(api->MainThreadId, version, api->Log);
+            string bin = Path.GetDirectoryName(typeof(Bootstrap).Assembly.Location);
+            plugins = new PluginManager(current, Path.GetFullPath("../../plugins", bin));
             current.Info($"DotaSharp.Core running on .NET {Environment.Version}");
+            plugins.Discover();
             return 0;
         }
         catch (Exception error)
@@ -92,6 +97,24 @@ public static unsafe class Bootstrap
     }
 
     [UnmanagedCallersOnly]
+    public static int Plugins(byte* text, uint length)
+    {
+        try
+        {
+            if (current == null) return Inactive;
+            if (!current.IsMainThread) return WrongThread;
+            if (length > 4096 || (length != 0 && text == null)) return Invalid;
+            plugins.Command(length == 0 ? "" : new UTF8Encoding(false, true).GetString(text, (int)length));
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Report(null, error);
+            return Failed;
+        }
+    }
+
+    [UnmanagedCallersOnly]
     public static int Shutdown()
     {
         try
@@ -101,6 +124,8 @@ public static unsafe class Bootstrap
                 return Inactive;
             if (!session.IsMainThread)
                 return WrongThread;
+            plugins.Shutdown();
+            plugins = null;
             session.Close();
             current = null;
             return 0;

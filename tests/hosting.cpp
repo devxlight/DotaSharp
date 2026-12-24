@@ -2,11 +2,14 @@
 #include <cstdio>
 #include <cstring>
 
-static int messages;
+static int messages, loads, unloads, collections;
 static char last[512];
 static void Log(const char *line) noexcept
 {
     puts(line);
+    if (strstr(line, "HelloPlugin 1.0.0 loaded.")) ++loads;
+    if (strstr(line, "HelloPlugin 1.0.0 unloaded.")) ++unloads;
+    if (strstr(line, "HelloPlugin load context collected.")) ++collections;
     strcpy_s(last, line);
     if (strstr(line, "running on .NET 10."))
         ++messages;
@@ -30,8 +33,13 @@ int main()
             return 4;
         if (hosting::Ping("\xFF") != 2 || hosting::Ping("recovered") || !strstr(last, "pong recovered"))
             return 5;
+        if (hosting::Plugins("list") || !strstr(last, "HelloPlugin: HelloPlugin") ||
+            hosting::Plugins("reload HelloPlugin") || loads != 2 * i)
+            return 9;
         if (!hosting::Stop(Log) || strcmp(hosting::Status(), "inactive") || hosting::Ping("") != 3)
             return 6;
+        if (unloads != loads || collections != loads || hosting::Plugins("list") != 3)
+            return 10;
     }
     if (remove("DotaSharp.Core.runtimeconfig.json"))
         return 7;
