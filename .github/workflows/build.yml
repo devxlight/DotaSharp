@@ -60,6 +60,12 @@ jobs:
           path: dotasharp/build/sample
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TestPlugins
+          path: dotasharp/build/testplugins
+          if-no-files-found: error
+
       - name: Test hosting outside Dota
         working-directory: dotasharp
         shell: cmd

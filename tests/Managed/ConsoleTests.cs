@@ -17,6 +17,12 @@ internal static unsafe partial class Program
         string name = Marshal.PtrToStringUTF8((nint)key);
         string value = Marshal.PtrToStringUTF8((nint)data);
         notify = callback;
+        if (op < 5 && name == "sv_cheats")
+        {
+            Marshal.FreeCoTaskMem(result);
+            result = Marshal.StringToCoTaskMemUTF8("Engine console name already exists");
+            return (byte*)result;
+        }
         if (op < 5 && (name == "game" || !Values.TryAdd(name, value))) return key;
         if (op == 5 && !Values.Remove(name)) return null;
         if (op == 6)

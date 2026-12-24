@@ -82,6 +82,28 @@ internal static unsafe partial class Program
             Command("unload Alpha", "context was not collected");
             AppContext.SetData("root", null);
             AppContext.SetData("fail", null);
+            foreach (string name in new[] { "TestPlugin", "ThrowingPlugin" })
+                Install("testplugins/addons/dotasharp/plugins/" + name, name, name);
+            Command("load TestPlugin", "Loaded TestPlugin");
+            Command("load ThrowingPlugin", "Intentional failure", "context collected");
+            Check(!Values.ContainsKey("ds_test_throw"));
+            Values.Add("sv_cheats", "1");
+            fixed (byte* key = "ds_test_run\0"u8)
+            {
+                byte** args = stackalloc byte*[1] { key };
+                for (int i = 0; i < 2; i++)
+                {
+                    Lines.Clear();
+                    notify(key, -1, 1, args);
+                    foreach (string type in new[] { "bool", "int", "float", "string" })
+                    {
+                        Check(Lines.Count(line => line.Contains($"ds_test_{type} changed:")) == 1);
+                        Check(Lines.Any(line => line.Contains($"{type}: PASS")));
+                    }
+                    Check(Lines.Any(line => line.Contains("sv_cheats: PASS")) && Values["sv_cheats"] == "1");
+                }
+            }
+            Values.Remove("sv_cheats");
             Lines.Clear();
             Check(Stop() == 0 && Plugins(null, 0) == 3);
             Check(Lines.Contains("[Info] unload second") && Lines.Any(line => line.Contains("Beta load context collected")));

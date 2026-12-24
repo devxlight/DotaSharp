@@ -30,9 +30,11 @@ Testing is limited to a local server.
   `ds_dotnet` reported active, ABI 3. Console edits to `ds_greeting` raised
   `ValueChanged`. Separate `ds_plugins unload HelloPlugin` and
   `ds_plugins load HelloPlugin` worked and the old load context was collected.
-- Still untested in game for milestone 5 are the remote client check
-  (no second client available), coverage of all four convar types
-  and a throwing `Load`. See [the server checklist](PLUGINS.md#milestone-5-server-checks).
+- The separate `TestPlugins` artifact contains TestPlugin and ThrowingPlugin.
+  Managed tests passed for repeated writes, collision refusal and failed-load
+  cleanup. [In-game checks](PLUGINS.md#milestone-5-server-checks) are pending
+  for all four types, unchanged `sv_cheats` and a throwing `Load`. The remote
+  client check remains unverified (no second client) and moves to milestone 6.
 - At `6e92367`, `ds_hello "Dota server"` and `ds_hello Light` were silent with
   HelloPlugin loaded. At `6a38a3a`, the listen-server host console on `map dota`
   confirmed the cause with `Command ds_hello slot=0 target=0 argc=2: rejected: slot`.
@@ -119,8 +121,7 @@ mismatch in the game can crash the process despite exception handling.
 - The root cause of the empty GetGameDir result is not proven.
 - A full game restart is required to replace framework DLLs.
 - gameinfo.gi may be overwritten by game updates.
-- The game console reported a newer server version (7052 local, 7054 on GC), but
-  Steam showed no update.
+- Steam currently offers no Dota update. Testing stays on server build 7052.
 
 ## Verification
 Codex codes, commits, pushes to main and waits for CI. Only when asked and

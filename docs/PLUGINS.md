@@ -139,11 +139,27 @@ with HelloPlugin and `map dota`, repeat this cycle at least three times.
 
 With HelloPlugin installed, run `ds_hello "Dota server"`, then
 `ds_greeting "Welcome"`. Expect one change log and a new greeting on the
-next command. Try a remote client and check for no execution. Reload twice,
+next command. Defer remote caller tests to milestone 6. Reload twice,
 checking one callback per action and collection each time. Unload and confirm
-neither command invocation nor convar edits reach the plugin. Check a test
-plugin with all four types, writes from C#, collisions with game names and a
-throwing Load. Record Dota build, slot/target behavior and retained values.
+neither command invocation nor convar edits reach the plugin.
+
+For the remaining local checks, install the separate `TestPlugins` artifact
+alongside HelloPlugin and the framework from the same run. Start a fresh
+local game with `-insecure -console -dx11`, run `map dota` and wait for the map.
+
+1. Expect an intentional ThrowingPlugin load failure after registering
+   `ds_test_throw` and a collected context. `ds_plugins list` should show
+   HelloPlugin and TestPlugin only. Run `ds_test_throw`. An engine diagnostic
+   is acceptable, but no plugin callback or FAIL line should appear.
+2. Run `ds_hello Light` to confirm HelloPlugin still responds. Set
+   `ds_test_bool 1`, `ds_test_int 12`, `ds_test_float 3.5` and
+   `ds_test_string "manual check"` individually. Expect one old/new log per edit.
+3. Query `sv_cheats` without arguments. Run `ds_test_run` twice. Expect four
+   change logs and five PASS lines per run, including the refused engine
+   name. Query `sv_cheats` again and compare values. The plugin never assigns
+   to it. Verify the value separately because the API cannot read foreign convars.
+4. Record the build and output. Remove the two test plugin directories with
+   Dota closed after testing to stop the intentional startup failure.
 
 ## In-game verification
 
