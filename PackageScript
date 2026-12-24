@@ -1,0 +1,11 @@
+# Adapted from the Metamod:Source Source 2 sample for DotaSharp.
+builder.SetBuildFolder('package')
+builder.AddFolder('addons/dotasharp/bin/win64')
+builder.AddFolder('addons/metamod')
+builder.AddCopy(dll, 'addons/dotasharp/bin/win64/dotasharp.dll')
+builder.AddOutputFile('addons/metamod/dotasharp.vdf', b'''"Metamod Plugin"
+{
+    "alias" "dotasharp"
+    "file"  "addons/dotasharp/bin/win64/dotasharp"
+}
+''')

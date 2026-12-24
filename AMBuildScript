@@ -1,0 +1,45 @@
+# Adapted from the Metamod:Source Source 2 sample for DotaSharp.
+import os
+import subprocess
+
+mms = os.path.abspath(builder.options.mms_path)
+root = os.path.abspath(builder.options.hl2sdk_root)
+helpers = builder.Eval(os.path.join(mms, 'hl2sdk-manifests', 'SdkHelpers.ambuild'),
+                       {'Project': 'metamod'})
+helpers.find_sdk_path = lambda name: os.path.join(root, 'hl2sdk-' + name)
+cxx = builder.DetectCxx(target_arch=builder.options.targets)
+cxx.defines += ['WIN32', '_WINDOWS', 'NDEBUG', '_CRT_SECURE_NO_DEPRECATE',
+                '_CRT_SECURE_NO_WARNINGS', '_CRT_NONSTDC_NO_DEPRECATE']
+cxx.cflags += ['/W3', '/Zi', '/std:c++20', '/Ox', '/Zo', '/MT', '/Oy-']
+cxx.cxxflags += ['/TP']
+cxx.linkflags += ['/SUBSYSTEM:WINDOWS', '/OPT:ICF', '/OPT:REF', 'kernel32.lib',
+                  'user32.lib', 'gdi32.lib', 'winspool.lib', 'comdlg32.lib',
+                  'advapi32.lib', 'shell32.lib', 'ole32.lib', 'oleaut32.lib',
+                  'uuid.lib', 'odbc32.lib', 'odbccp32.lib']
+helpers.findSdks(builder, [cxx], [builder.options.sdks])
+target, = helpers.sdk_targets
+sdk = target.sdk
+
+commit = subprocess.check_output(['git', 'rev-parse', '--short=12', 'HEAD'],
+                                 cwd=builder.sourcePath, text=True).strip()
+header = builder.AddOutputFile('version_gen.h', f'#define DS_COMMIT "{commit}"\n'.encode())
+project = builder.LibraryProject('dotasharp')
+binary = project.Configure(target.cxx, 'dotasharp.' + sdk['extension'], 'dota x86_64')
+compiler = binary.compiler
+compiler.sourcedeps += [header]
+compiler.cxxincludes += [builder.buildPath, os.path.join(mms, 'core'),
+                         os.path.join(mms, 'third_party', 'khook', 'include')]
+compiler.defines += ['META_IS_SOURCE2']
+for manifest in helpers.sdk_manifests:
+    compiler.defines += ['SE_{}={}'.format(manifest['define'], manifest['code'])]
+binary.sources += [
+    os.path.join(sdk['path'], 'public', 'tier0', 'memoverride.cpp'),
+    os.path.join(sdk['path'], 'tier0_perproject', 'convar.cpp'),
+    'src/native/plugin.cpp',
+]
+helpers.configureCxx(builder, binary, sdk)
+binary.custom = [builder.tools.Protoc(protoc=target.protoc, sources=[
+    os.path.join(sdk['path'], 'common', 'network_connection.proto'),
+])]
+task, = builder.Add(project)
+builder.Build('PackageScript', {'dll': task.binary})

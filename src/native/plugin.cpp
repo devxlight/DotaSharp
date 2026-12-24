@@ -1,0 +1,49 @@
+// Adapted from AlliedModders' public domain Source 2 sample.
+#include <stdio.h>
+#include <ISmmPlugin.h>
+#include <icvar.h>
+#include "version_gen.h"
+
+class DotaSharp final : public ISmmPlugin
+{
+public:
+    bool Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, bool late) override;
+    bool Unload(char *, size_t) override
+    {
+        // Metamod unregisters commands tracked by META_CONVAR_REGISTER.
+        return true;
+    }
+
+    const char *GetAuthor() override { return "devxlight"; }
+    const char *GetName() override { return "dotasharp"; }
+    const char *GetDescription() override { return "DotaSharp native plugin for Dota 2"; }
+    const char *GetURL() override { return "https://github.com/devxlight/DotaSharp"; }
+    const char *GetLicense() override { return "Undecided"; }
+    const char *GetVersion() override { return "0.1.0 (git " DS_COMMIT ")"; }
+    const char *GetDate() override { return __DATE__; }
+    const char *GetLogTag() override { return "DotaSharp"; }
+};
+
+DotaSharp g_DotaSharp;
+PLUGIN_EXPOSE(DotaSharp, g_DotaSharp);
+
+static void PrintVersion()
+{
+    META_CONPRINTF("[DotaSharp] loaded %s\n", g_DotaSharp.GetVersion());
+}
+
+CON_COMMAND_F(ds_version, "Print the DotaSharp version and commit.", FCVAR_NONE)
+{
+    PrintVersion();
+}
+
+bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, bool late)
+{
+    PLUGIN_SAVEVARS();
+    ICvar *cvar = nullptr;
+    GET_V_IFACE_CURRENT(GetEngineFactory, cvar, ICvar, CVAR_INTERFACE_VERSION);
+    g_pCVar = cvar;
+    META_CONVAR_REGISTER(FCVAR_RELEASE | FCVAR_GAMEDLL);
+    PrintVersion();
+    return true;
+}

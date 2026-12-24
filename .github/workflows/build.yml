@@ -1,0 +1,47 @@
+name: Build DotaSharp
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: dotasharp
+
+      - uses: actions/checkout@v6
+        with:
+          repository: devxlight/metamod-source
+          ref: dota2-fix
+          submodules: recursive
+          path: metamod-source
+
+      - name: Install dependencies
+        shell: bash
+        run: metamod-source/support/checkout-deps.sh -s dota
+
+      - name: Build and verify package
+        working-directory: dotasharp
+        shell: bash
+        run: |
+          mkdir build
+          cd build
+          python3 ../configure.py \
+            --sdks=dota --targets=x86_64 \
+            --hl2sdk-root=../.. --mms_path=../../metamod-source
+          ambuild
+          test -s package/addons/dotasharp/bin/win64/dotasharp.dll
+          test -s package/addons/metamod/dotasharp.vdf
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dotasharp-win64
+          path: dotasharp/build/package
+          if-no-files-found: error
