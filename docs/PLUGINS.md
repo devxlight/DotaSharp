@@ -71,6 +71,53 @@ pause. A warning means the old context survived the check. Look for retained
 references or running work. A locked temporary copy can remain until manual
 cleanup after server exit.
 
+## Console API
+
+Use `framework.Console` on the game main thread. For example, in Load:
+
+```csharp
+var console = framework.Console;
+var limit = console.CreateConVar("sample_limit", 10, "Maximum items.");
+limit.ValueChanged += (oldValue, newValue) =>
+    framework.Logger.Info($"{oldValue} -> {newValue}");
+console.AddCommand("sample_reset", "Reset the item limit.", info =>
+{
+    if (info.Caller.IsServer && info.ArgCount == 1) limit.Value = 10;
+});
+```
+
+`GetArg(0)` is the command name. `Arguments` copies the engine tokens, including
+quoted arguments as single strings. Check ArgCount before indexing.
+`RemoveCommand(name)` returns false for unknown names and other owners.
+Names match `[A-Za-z_][A-Za-z0-9_]{0,62}` and are case insensitive. Use a
+plugin prefix. Duplicate names across commands and variables throw
+InvalidOperationException. Invalid names throw ArgumentException.
+
+Commands omit client execution flags. Only slot -1 and CT_NO_TARGET are
+accepted as server context. The SDK describes an invalid slot and a target,
+without an authenticated origin. A listen server may supply a local slot or
+split-screen target and be rejected. Client and ambiguous contexts are
+discarded before plugin code. Do not use this as authentication.
+
+`IConVar<T>.Value` reads and writes bool, int, finite float or string.
+Changes made through the console also raise ValueChanged on the main thread.
+Engine filters, equality and queued writes apply. Avoid recursive writes.
+Callback exceptions are logged. Unload, failed load, reload and shutdown
+detach callbacks and invalidate handles. ICvar retains searchable names and
+may retain values and help. Use the same type on reload. After native DLL
+unload DotaSharp loses ownership evidence and refuses existing names.
+Restart the server to clear them.
+
+## Milestone 5 server checks
+
+With HelloPlugin installed, run `ds_hello "Dota server"`, then
+`ds_greeting "Welcome"`. Expect one change log and a new greeting on the
+next command. Try a remote client and check for no execution. Reload twice,
+checking one callback per action and collection each time. Unload and confirm
+neither command invocation nor convar edits reach the plugin. Check a test
+plugin with all four types, writes from C#, collisions with game names and a
+throwing Load. Record Dota build, slot/target behavior and retained values.
+
 ## In-game verification
 
 1. Start a test server with HelloPlugin installed. Check for one load message

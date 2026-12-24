@@ -15,6 +15,15 @@ static void Log(const char *line) noexcept
         ++messages;
 }
 
+static hosting::Dispatch dispatch;
+static int registrations;
+static const char *ConsoleCall(int op, const char *, const char *, const char *, hosting::Dispatch callback) noexcept
+{
+    if (op < 5) { ++registrations; dispatch = callback; }
+    if (op == 5) --registrations;
+    return op == 6 ? "Hello" : "";
+}
+
 int main()
 {
     char large[8192];
@@ -22,8 +31,12 @@ int main()
     large[sizeof(large) - 1] = 0;
     for (int i = 1; i <= 3; ++i)
     {
-        hosting::Start(Log, "test");
-        if (messages != i || !strstr(hosting::Status(), "ABI 2"))
+        hosting::Start(Log, "test", ConsoleCall);
+        if (registrations != 2 || !dispatch) return 11;
+        const char *args[]{"ds_hello", "Dota server"};
+        dispatch(args[0], -1, 2, args);
+        if (!strstr(last, "Hello, Dota server!")) return 12;
+        if (messages != i || !strstr(hosting::Status(), "ABI 3"))
             return 1;
         if (hosting::Ping("") || strcmp(last, "[Info] pong"))
             return 2;
@@ -38,7 +51,7 @@ int main()
             return 9;
         if (!hosting::Stop(Log) || strcmp(hosting::Status(), "inactive") || hosting::Ping("") != 3)
             return 6;
-        if (unloads != loads || collections != loads || hosting::Plugins("list") != 3)
+        if (registrations || unloads != loads || collections != loads || hosting::Plugins("list") != 3)
             return 10;
     }
     if (remove("DotaSharp.Core.runtimeconfig.json"))

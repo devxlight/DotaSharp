@@ -15,7 +15,7 @@ cxx = builder.DetectCxx(target_arch=builder.options.targets)
 cxx.defines += ['WIN32', '_WINDOWS', 'NDEBUG', '_CRT_SECURE_NO_DEPRECATE',
                 '_CRT_SECURE_NO_WARNINGS', '_CRT_NONSTDC_NO_DEPRECATE']
 cxx.cflags += ['/W3', '/Zi', '/std:c++20', '/Ox', '/Zo', '/MT', '/Oy-']
-cxx.cxxflags += ['/TP']
+cxx.cxxflags += ['/TP', '/EHsc']
 cxx.linkflags += ['/SUBSYSTEM:WINDOWS', '/OPT:ICF', '/OPT:REF', 'kernel32.lib',
                   'user32.lib', 'gdi32.lib', 'winspool.lib', 'comdlg32.lib',
                   'advapi32.lib', 'shell32.lib', 'ole32.lib', 'oleaut32.lib',
@@ -51,9 +51,9 @@ task, = builder.Add(project)
 core = os.path.join(builder.sourcePath, 'src', 'managed', 'DotaSharp.Core')
 api = os.path.join(builder.sourcePath, 'src', 'managed', 'DotaSharp.API')
 managed = builder.AddCommand(
-    inputs=[os.path.join(core, name) for name in ['DotaSharp.Core.csproj', 'Bootstrap.cs', 'Framework.cs',
+    inputs=[os.path.join(core, name) for name in ['DotaSharp.Core.csproj', 'Bootstrap.cs', 'Framework.cs', 'PluginConsole.cs',
                                                       'PluginManager.cs', 'PluginContext.cs']] +
-           [os.path.join(api, name) for name in ['DotaSharp.API.csproj', 'Services.cs', 'IPlugin.cs']],
+           [os.path.join(api, name) for name in ['DotaSharp.API.csproj', 'Services.cs', 'Console.cs', 'IPlugin.cs']],
     argv=['dotnet', 'build', core, '-c', 'Release', '-o', builder.buildPath],
     outputs=['DotaSharp.API.dll', 'DotaSharp.Core.dll', 'DotaSharp.Core.deps.json',
              'DotaSharp.Core.runtimeconfig.json'])

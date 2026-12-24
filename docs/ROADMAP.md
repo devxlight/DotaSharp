@@ -15,8 +15,9 @@ repeat affected checks after game updates.
    isolated shadow copies, `ds_plugins` and unload collection checks.
    [Verified in game](PLUGINS.md#in-game-verification) at `fefaae1` by reloading
    HelloPlugin from 1.0.0 to 1.1.0 and confirming collection of the old load context.
-5. **Commands and convars.** Add registration, argument parsing, caller checks,
-   typed values and change callbacks. Remove registrations with their owner.
+5. **Commands and convars.** Implemented scoped commands, engine arguments,
+   server caller checks, typed values and change callbacks in ABI 3.
+   [Awaiting in-game verification](PLUGINS.md#milestone-5-server-checks).
 6. **Game events and timers.** Verify Dota event names and fields. Schedule
    callbacks on the server thread and test pause, map change and cancellation.
 7. **Entities and schema.** Resolve schema fields at runtime and expose typed

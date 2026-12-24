@@ -11,6 +11,7 @@ public sealed class Fixture : IPlugin
     public void Load(IFramework framework)
     {
         logger = framework.Logger;
+        framework.Console.AddCommand("fixture_" + Dependency.Value, "Test", _ => logger.Info(ModuleName));
         AppContext.SetData("scope", framework);
         logger.Info("load " + Dependency.Value);
         if (AppContext.GetData("fail") is "load")

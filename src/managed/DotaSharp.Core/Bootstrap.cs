@@ -22,6 +22,7 @@ public static unsafe class Bootstrap
         public byte* FrameworkVersion;
         public uint VersionLength;
         public uint MainThreadId;
+        public nint Console;
     }
 
     private static void Report(delegate* unmanaged<byte*, void> log, Exception error)
@@ -44,7 +45,7 @@ public static unsafe class Bootstrap
     {
         try
         {
-            if (api == null || api->Size < sizeof(NativeApi) || api->Version != 2 ||
+            if (api == null || api->Size < sizeof(NativeApi) || api->Version != 3 ||
                 api->Log == null || api->FrameworkVersion == null || api->VersionLength is 0 or > 128)
                 return Invalid;
             if (api->MainThreadId != Framework.GetCurrentThreadId())
@@ -53,7 +54,7 @@ public static unsafe class Bootstrap
                 return Inactive;
 
             string version = new UTF8Encoding(false, true).GetString(api->FrameworkVersion, (int)api->VersionLength);
-            current = new Framework(api->MainThreadId, version, api->Log);
+            current = new Framework(api->MainThreadId, version, api->Log, api->Console);
             string bin = Path.GetDirectoryName(typeof(Bootstrap).Assembly.Location);
             plugins = new PluginManager(current, Path.GetFullPath("../../plugins", bin));
             current.Info($"DotaSharp.Core running on .NET {Environment.Version}");
@@ -63,7 +64,11 @@ public static unsafe class Bootstrap
         catch (Exception error)
         {
             Report(api->Log, error);
-            current?.Close();
+            try { plugins?.Shutdown(); }
+            catch (Exception cleanup) { Report(null, cleanup); }
+            plugins = null;
+            try { current?.Close(); }
+            catch (Exception cleanup) { Report(null, cleanup); }
             current = null;
             return Failed;
         }

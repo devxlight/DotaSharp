@@ -1,9 +1,15 @@
 // Adapted from AlliedModders' public domain Source 2 sample.
 #include <stdio.h>
+#define NOMINMAX
+#include <windows.h>
+#include <charconv>
+#include <map>
+#include <string>
 #include <ISmmPlugin.h>
 #include <icvar.h>
 #include "version_gen.h"
 #include "hosting.h"
+#include "console.h"
 
 static void LogLine(const char *line) noexcept;
 
@@ -72,6 +78,7 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
     g_pCVar = cvar;
     META_CONVAR_REGISTER(FCVAR_RELEASE | FCVAR_GAMEDLL);
     PrintVersion();
-    hosting::Start(LogLine, GetVersion());
+    plugin_console::mainThread = GetCurrentThreadId();
+    hosting::Start(LogLine, GetVersion(), plugin_console::Call);
     return true;
 }

@@ -41,7 +41,7 @@ internal static unsafe partial class Program
             string bad = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "Bad")).FullName, "Bad.dll");
             File.WriteAllText(bad, "invalid");
             byte version = 49;
-            Api api = new() { Version = 2, Size = 32, Log = &Log, MainThreadId = Framework.GetCurrentThreadId(),
+            Api api = new() { Version = 3, Size = 40, Log = &Log, Console = Bridge, MainThreadId = Framework.GetCurrentThreadId(),
                               FrameworkVersion = &version, VersionLength = 1 };
             Lines.Clear();
             Check(Init(&api) == 0);
@@ -85,6 +85,7 @@ internal static unsafe partial class Program
             Lines.Clear();
             Check(Stop() == 0 && Plugins(null, 0) == 3);
             Check(Lines.Contains("[Info] unload second") && Lines.Any(line => line.Contains("Beta load context collected")));
+            Check(Values.Count == 0);
             Console.WriteLine("Plugin tests passed.");
         }
         finally

@@ -25,7 +25,9 @@ Testing is only on a local server, launched with -insecure -console.
 
 ## Status
 - Milestones 1-4 were verified on a running Dota 2 server at commit `fefaae1`.
-- Next, plan and implement milestone 5 (commands and convars).
+- Milestone 5 implemented with ABI 3, awaiting in-game verification.
+  Restart Dota with matching framework and HelloPlugin artifacts and follow
+  [the server checklist](PLUGINS.md#milestone-5-server-checks).
 - Roadmap: docs/ROADMAP.md. Project rules: AGENTS.md.
 
 ## History
@@ -45,6 +47,23 @@ Testing is only on a local server, launched with -insecure -console.
    running, we replaced HelloPlugin 1.0.0 with 1.1.0 and ran
    `ds_plugins reload HelloPlugin`. Version 1.1.0 loaded and the old
    `AssemblyLoadContext` was collected.
+
+## Milestone 5 SDK review
+
+Checked alliedmodders/s2sdk dota at `8dcbf239c584b1b0bcc6bba7896b2156252b7f6c`.
+CI tracks the branch. In public/interfaces/interfaces.h the interface is
+VEngineCvar007. public/tier0/icvar.h defines both Find calls with defensive
+lookup, Register calls, GetConVarData and callback removal by registration ref.
+public/tier0/convar.h and tier0_perproject/convar.cpp define creation records,
+typed callbacks (new then old), CConVarRef Get/Set and CCommand ArgC/ArgV.
+CCommandContext has target, CPlayerSlot and a trailing CUtlString.
+public/playerslot.h uses -1 for invalid. Native code uses SDK types directly.
+Only copied strings and integers cross into managed callbacks.
+
+Confirm the live vtable, argument buffers, server slot and target, changes,
+callback removal and re-registration in game. SDK unregister leaves entries
+searchable. Native ownership records last only until DLL unload. An ABI
+mismatch in the game can crash the process despite exception handling.
 
 ## Open issues
 - GetServerGlobals may have a vtable mismatch between the SDK (alliedmodders/s2sdk,

@@ -27,7 +27,13 @@ addons/dotasharp/bin/win64/DotaSharp.Core.deps.json
 addons/dotasharp/bin/win64/DotaSharp.Core.runtimeconfig.json
 ```
 
-## Hosting and ABI 2
+## Commands and convars
+
+Milestone 5 awaits in-game verification. HelloPlugin adds `ds_hello "Dota server"`
+and a string convar, `ds_greeting`. See the [console API](docs/PLUGINS.md#console-api)
+for caller restrictions, cleanup and engine limitations.
+
+## Hosting and ABI 3
 
 The plugin resolves files beside its own DLL. nethost locates the installed
 hostfxr, which selects a compatible runtime using the runtime configuration.
@@ -53,18 +59,28 @@ Initialize borrows a table with the following fields in order.
 
 | Offset | Field | Requirement |
 | --- | --- | --- |
-| 0 | ABI version | Exactly 2 |
-| 4 | Byte size | At least 32, trailing fields ignored |
+| 0 | ABI version | Exactly 3 |
+| 4 | Byte size | At least 40, trailing fields ignored |
 | 8 | Log callback | Non-null void function taking a UTF-8 C string |
 | 16 | Framework version pointer | Non-null UTF-8 bytes copied during Initialize |
 | 24 | Version byte count | 1 through 128 |
 | 28 | Main thread ID | Windows thread ID at Metamod load |
+| 32 | Console function pointer | Required for console access |
+
+`Console(op, name, help, value, dispatch)` takes an int32, three UTF-8 C
+strings and a Core function pointer. Operations 0 through 4 register a
+command, bool, int32, float32 or string. Operations 5 through 7 remove,
+read or write. The borrowed UTF-8 result is copied immediately. Reads return
+the value, other operations return empty on success or an error message.
+Null means failure. `dispatch(name, slot, count, argv)` returns void and
+borrows a UTF-8 name, two int32s and an array of UTF-8 pointers. Changes
+pass old and new values in that order. Only Core owns managed delegates.
 
 Callers supply readable storage including at least the 8-byte header.
 An incompatible layout or signature requires a version bump. Initialize,
 Ping, Plugins, Shutdown and the log callback run synchronously on the game main
-thread. Lifecycle calls are serialized. Core retains only the callback pointer
-until Shutdown and clears it before unload. The native side drops its managed
+thread. Lifecycle calls are serialized. Core retains the native callbacks
+until Shutdown and disables access before unload. The native side drops its managed
 entry points after successful Shutdown. No call transfers ownership.
 
 Plugins accepts up to 4096 UTF-8 bytes using the same borrowed pointer and length as Ping. It reports command errors through the console.

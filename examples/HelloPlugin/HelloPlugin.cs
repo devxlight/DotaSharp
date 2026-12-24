@@ -11,6 +11,10 @@ public sealed class HelloPlugin : IPlugin
     public void Load(IFramework framework)
     {
         logger = framework.Logger;
+        var greeting = framework.Console.CreateConVar("ds_greeting", "Hello", "Greeting used by ds_hello.");
+        greeting.ValueChanged += (before, after) => logger.Info($"Greeting changed from {before} to {after}.");
+        framework.Console.AddCommand("ds_hello", "Greet a name.", command =>
+            logger.Info($"{greeting.Value}, {(command.ArgCount > 1 ? command.GetArg(1) : "world")}!"));
         logger.Info($"HelloPlugin {ModuleVersion} loaded.");
     }
 

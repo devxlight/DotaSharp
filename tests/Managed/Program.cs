@@ -28,15 +28,15 @@ internal static unsafe partial class Program
             TestPlugins();
             return;
         }
-        Check(sizeof(Api) == 32 && Init(null) == 1);
+        Check(sizeof(Api) == 40 && Init(null) == 1);
         byte* version = stackalloc byte[2] { 118, 51 };
-        Api api = new() { Version = 1, Size = 32, Log = &Log, MainThreadId = Framework.GetCurrentThreadId(),
+        Api api = new() { Version = 1, Size = 40, Log = &Log, Console = Bridge, MainThreadId = Framework.GetCurrentThreadId(),
                           FrameworkVersion = version, VersionLength = 2 };
         Check(Init(&api) == 1);
-        api.Version = 2;
-        api.Size = 31;
+        api.Version = 3;
+        api.Size = 39;
         Check(Init(&api) == 1);
-        api.Size = 32;
+        api.Size = 40;
         api.Log = null;
         Check(Init(&api) == 1);
         api.Log = &Log;
@@ -49,10 +49,11 @@ internal static unsafe partial class Program
 
         for (int i = 0; i < 5; i++)
         {
-            api.Size = (uint)(32 + i);
+            api.Size = (uint)(40 + i);
             Check(Init(&api) == 0 && Init(&api) == 3);
             var services = Bootstrap.Services;
             Check(services.Version == "v3" && services.IsMainThread);
+            TestConsole(services.Console);
             var logger = services.Logger;
             logger.Warning("test");
             Check(Lines[^1] == "[Warning] test");
@@ -79,7 +80,7 @@ internal static unsafe partial class Program
                 Check(string.Concat(Lines).Replace("[Info] ", "") == "pong " + longText);
             }
             Check(Stop() == 0 && Stop() == 3 && Ping(null, 0) == 3);
-            Check(Bootstrap.Services == null && !services.IsMainThread);
+            Check(Values.Count == 0 && Bootstrap.Services == null && !services.IsMainThread);
             try { logger.Error("stale"); }
             catch (ObjectDisposedException) { continue; }
             throw new Exception("Disposed logger succeeded");
