@@ -1,9 +1,12 @@
 #pragma once
 #include <charconv>
+#include <cstdio>
 #include <map>
 #include <string>
 #include <icvar.h>
 #include "hosting.h"
+
+static void LogLine(const char *line) noexcept;
 
 namespace plugin_console
 {
@@ -34,11 +37,27 @@ static DWORD mainThread;
 
 static void Command(const CCommandContext &context, const CCommand &args) noexcept
 {
-    if (GetCurrentThreadId() != mainThread || context.GetPlayerSlot().Get() != -1 ||
-        context.GetTarget() != CT_NO_TARGET || args.ArgC() < 1) return;
-    auto it = entries.find(args.Arg(0));
-    if (it != entries.end() && !it->second.kind && it->second.dispatch)
-        it->second.dispatch(it->first.c_str(), -1, args.ArgC(), args.ArgV());
+    const int slot = context.GetPlayerSlot().Get();
+    const auto target = context.GetTarget();
+    const int argc = args.ArgC();
+    const char *name = argc > 0 ? args.Arg(0) : "<missing>";
+    auto log = [&](const char *result) {
+        char line[256];
+        std::snprintf(line, sizeof(line), "Command %.63s slot=%d target=%d argc=%d: %s",
+                      name, slot, static_cast<int>(target), argc, result);
+        LogLine(line);
+    };
+
+    if (GetCurrentThreadId() != mainThread) return log("rejected: wrong thread");
+    if (slot != -1) return log("rejected: slot");
+    if (target != CT_NO_TARGET) return log("rejected: target");
+    if (argc < 1) return log("rejected: missing command name");
+    auto it = entries.find(name);
+    if (it == entries.end() || it->second.kind) return log("rejected: unknown entry");
+    if (!it->second.dispatch) return log("rejected: no dispatch");
+
+    log("accepted and dispatched");
+    it->second.dispatch(it->first.c_str(), -1, argc, args.ArgV());
 }
 
 template<class T> static std::string Format(const T &value)

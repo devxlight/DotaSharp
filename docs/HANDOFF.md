@@ -3,7 +3,8 @@
 ## Working rules
 - Talk to me in Persian. Everything else (Codex prompts, code, docs, commits) must be
   in English. Never use Persian in the project or in Codex.
-- Go step by step: give me one step, wait for my result, then give the next one.
+- Do not ask for approval between steps. Give one step, wait for the result, check it, then give the next one.
+- Keep this file current after every step, including test results, so a new chat with another model or account can continue from it.
 - Put every command I must enter separately in its own code block.
 - You decide when to use Codex and write the prompt. I use the Codex CLI.
 - Before asking me to install a build, clone the repo and review the new commits.
@@ -25,9 +26,17 @@ Testing is only on a local server, launched with -insecure -console.
 
 ## Status
 - Milestones 1-4 were verified on a running Dota 2 server at commit `fefaae1`.
-- Milestone 5 implemented with ABI 3, awaiting in-game verification.
-  Restart Dota with matching framework and HelloPlugin artifacts and follow
-  [the server checklist](PLUGINS.md#milestone-5-server-checks).
+- Milestone 5 partially verified at `6e92367` on a listen server with `map dota`.
+  `ds_dotnet` reported active, ABI 3. Console edits to `ds_greeting` raised
+  `ValueChanged`. Separate `ds_plugins unload HelloPlugin` and
+  `ds_plugins load HelloPlugin` worked and the old load context was collected.
+- Still untested for milestone 5 are `ds_plugins reload HelloPlugin`, the remote
+  client check (no second client available), coverage of all four convar types
+  and a throwing `Load`. See [the server checklist](PLUGINS.md#milestone-5-server-checks).
+- Native command diagnostics added, awaiting in-game verification. After a full
+  restart with the diagnostic build and HelloPlugin, run `map dota`, then
+  `ds_hello "Dota server"`. Record the command log including slot, target,
+  argc and outcome, or note if no line appears. Caller checks are unchanged.
 - Roadmap: docs/ROADMAP.md. Project rules: AGENTS.md.
 
 ## History
@@ -66,6 +75,12 @@ searchable. Native ownership records last only until DLL unload. An ABI
 mismatch in the game can crash the process despite exception handling.
 
 ## Open issues
+- At `6e92367`, both `ds_hello "Dota server"` and `ds_hello Light` printed
+  nothing with HelloPlugin loaded. A listen-server slot or target mismatch
+  could explain this. The cause is unconfirmed.
+- At `6e92367`, after `meta unload dotasharp` and
+  `meta load addons/dotasharp/bin/win64/dotasharp`, HelloPlugin failed to load
+  with `ds_greeting: Engine console name already exists`. This remains unresolved.
 - GetServerGlobals may have a vtable mismatch between the SDK (alliedmodders/s2sdk,
   dota) and the game. Verify before milestone 6.
 - The root cause of the empty GetGameDir result is not proven.
