@@ -25,9 +25,11 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
-- Milestone 7 implemented with ABI 4. Managed tests passed locally. Run
-  [the timer checks](PLUGINS.md#milestone-7-checks) on both local server modes.
-  Install the framework, HelloPlugin and only TestPlugin from TestPlugins.
+- ABI 4 remains enabled. The native GameFrame hook and its service lookup
+  are removed. Load logs timer suspension once. No ticks, fallback clock or
+  synthetic late map start. Metamod level callbacks remain registered.
+  Managed API and ABI tests passed locally. Startup needs local confirmation
+  before further testing. Defer the timer checks.
 - Milestone 6 local checks passed at `05436d8`, build 7052. With `-dedicated`,
   `ds_version`, `ds_dotnet`, `ds_ping`, `ds_hello`, plugin reload, Meta unload/load
   and clean exit with `quit` passed without rejections. On a listen server
@@ -144,17 +146,39 @@ s2sdk dota `8dcbf239`, `public/engine2/ivengineserver2.h` declares
 the retail vtable. In dota2-fix `3055ec5`, the Source 2 provider already
 calls that method during initialization. `MetamodSource::GetCGlobals` in
 `core/metamod.cpp` simply returns the cached pointer. DotaSharp never calls
-the engine getter. It copies a bounded SDK snapshot via ReadProcessMemory
-on the current process and checks tickcount, curtime and m_flIntervalPerTick
-against each other. See `public/entity2/globalvars_base.h`. Invalid samples
-suspend timers. No wall clock fallback is used.
+the engine getter. The clock sampling path from e00619e is now removed.
 
-The fork forwards game loop init/shutdown to IMetamodListener. The SDK's
-`public/engine2/isource2server.h` declares GameFrame on Source2Server001.
-A typed KHook post-hook observes engine calls without invoking the method
-or hardcoding a slot. The live hook signature, level delivery and clock layout
-still need in-game confirmation. A mismatch can prevent ticks or crash Dota.
-Record clock diagnostics and whether the timer test completes after Meta reload.
+## Startup crash investigation (2026-12-25)
+
+The user reported three pre-menu crashes on e00619e at tier0.dll+0xAEB20
+and successful startup with dotasharp.vdf disabled. Offline inspection of
+C:\Users\Lenovo\Desktop\dota-dumps\dota2.exe.6256.dmp confirms a
+0xC0000005 read at 0xB8 there. The file has minidump flags 0x121 and
+no full-memory stream. The game server module matches the installed
+game\dota\bin\win64\server.dll by timestamp 0x6B2C2738 and image size
+0x6CFC000. Installed SHA-256
+A56F3756D6D40DF8D4A46B805EFE6180D3C718FB3B794022E709EEAE6A55339C.
+
+- SDK 8dcbf239 has 11 IAppSystem virtuals and eight ISource2Server
+  methods before GameFrame (appframework/IAppSystem.h and
+  engine2/isource2server.h under public). That gives zero-based slot 19,
+  byte offset 0x98 on x64.
+- Installed CSource2Server RTTI precedes the vtable at RVA 0x49BE910.
+  Entry 19 at 0x49BE9A8 points to 0x23D0240. It passes RDX to tier0
+  KeyValues::GetName at 0x23D0254, compares against ::ExecGameTypeCfg
+  and looks up map/mapname and launchoptions. This strongly identifies
+  ApplyGameSettings(KeyValues*) by behavior. No private symbol required.
+- The exception stack has server+0x23D025A at RSP and dotasharp+0x11A15
+  at RSP+0x30. The installed wrapper saves DL in ESI, zero-extends SIL
+  into EDX at +0x11A0C and calls RAX at +0x11A13. At the fault RAX is
+  server+0x23D0240 and RCX, RDX and RBX are 0xB0. This supports pointer
+  truncation by the bool wrapper as the cause. The original pointer value
+  is unknown.
+- Entry 20 (offset 0xA0) points to 0x23D0330. It consumes DL, R8B and
+  R9B and references GameFrame (0x49CB800) with gameinterface.cpp
+  (0x49CB810) and line 950. Strong static identification for this binary
+  only. No replacement slot configured or tested. Do not restore the hook
+  based on an assumed fixed offset.
 
 ## Open issues
 - Dedicated mode now rejects slot 0 and accepts only slot -1 with target 0
