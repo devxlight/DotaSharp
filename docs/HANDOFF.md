@@ -25,9 +25,27 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
-- The [GameFrame reload check](#gameframe-reload) is closed for listen mode.
-  [Milestone 7 verification](PLUGINS.md#milestone-7-checks) on a dedicated
-  server remains open.
+- Milestone 7 (ABI 4) is verified locally on listen and dedicated servers
+  except for timer behavior during hibernation, still unverified in both
+  modes. Remote checks remain open and multiplayer stays blocked.
+- The user tested a local dedicated server at `134bdd1ddfe3`, build 7052,
+  with HelloPlugin and TestPlugin. GameFrame installed, the simulation
+  clock advanced with zero invalid or unreadable samples and `ds_test_timers`
+  passed. The armed unload probe did not fire after
+  `ds_plugins reload TestPlugin`. With a probe armed, `map dota` produced
+  one map end and one map start (`OnLevelInit=2`, `OnLevelShutdown=1`).
+  Timers passed afterwards. Three armed Meta unload/load cycles passed
+  with the same `slot_20_target`. The user noticed no crash or hang on `quit`.
+- In a separate dedicated `-condebug` run without `+sv_hibernate_when_empty 0`,
+  the user saw the window close after about 11–12 seconds. The Dec 25
+  `game\dota\console.log` shows "Server is hibernating" at 06:33:13.
+  At 06:33:15 the GC requested build 7055 while the server ran 7052.
+  QuitServer reported "Terminating immediately since server is hibernating"
+  and executed `quit`. NETWORK_DISCONNECT_EXITING, MainLoop returning,
+  Source2Shutdown and ShutdownSource2Logging show an orderly exit with no
+  crash marker. Missing USRLOCAL caused config write errors for
+  `user_keys_0_slot0.vcfg` and `user_convars_0_slot0.vcfg` during shutdown.
+  The short run did not verify hibernation timer behavior.
 - The user tested `134bdd1ddfe3` on a local listen server with `map dota`,
   TestPlugin and HelloPlugin. `ds_test_timers` passed before the first reload.
   All six Meta unload/load cycles passed, three without an armed probe and
@@ -322,8 +340,10 @@ Engine2 SHA-256 is
   or CT_NO_TARGET. Local console checks passed.
   Remote forwarding without `FCVAR_CLIENT_CAN_EXECUTE` is unknown. Verify
   the first remote player cannot run server commands before multiplayer use.
-- Dedicated startup logged `Could not PreloadLibrary ... Access violation`
-  for DotaSharp and .NET assemblies. Cause and impact are unknown.
+- Dedicated startup still logs `Could not PreloadLibrary ... Access violation`
+  for DotaSharp and .NET assemblies, now also HelloPlugin.dll and TestPlugin.dll.
+  The Dec 25 run logged these at 06:33:03 and continued to start the server.
+  Cause and impact are unknown.
 - The fork's GetCGlobals result remains unsafe for other consumers.
   Reinspect both binaries after updates before changing the guards.
 - The root cause of the empty GetGameDir result is not proven.

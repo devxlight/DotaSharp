@@ -41,11 +41,21 @@ with each new API.
    for each. Check built-ins as well as plugin commands. Require a reliable
    origin check, reject ambiguous callers and prove remote players cannot
    exercise server privileges. Block multiplayer support if this fails.
-7. **Server lifecycle and timers (ABI 4, awaiting game verification).**
-   Avoid direct GetServerGlobals calls and validate simulation time. Verify
-   [game-thread timers](PLUGINS.md#milestone-7-checks), cancellation, continued
-   simulation during pause, hibernation, map start/end and cleanup without late
-   callbacks on both modes. A separate pause-aware game-time timer is later work.
+7. **Server lifecycle and timers (ABI 4, verified locally except hibernation).**
+   Listen and dedicated checks passed at `134bdd1ddfe3`, build 7052. On the
+   dedicated server with HelloPlugin and TestPlugin, GameFrame installed,
+   simulation advanced with zero unreadable or invalid samples and
+   `ds_test_timers` passed. The armed probe stayed silent after TestPlugin
+   reload. Armed `map dota` gave one end and one start (`OnLevelInit=2`,
+   `OnLevelShutdown=1`) and timers passed afterwards. Three armed Meta reloads
+   retained the same slot target. No crash or hang was noticed on `quit`.
+   Timers follow simulation through Dota pause. A pause-aware timer is later work.
+   [Hibernation timer checks](PLUGINS.md#milestone-7-checks) remain open in
+   both modes. The separate empty dedicated run logged a GC build mismatch
+   and an orderly quit while hibernating. Startup PreloadLibrary access
+   violations now include both plugins. Cause and impact remain unknown.
+   See [local results and log evidence](HANDOFF.md#status). Remote checks
+   remain open and multiplayer stays blocked.
 8. **Game events.** Confirm names and payloads against live Dota events.
    Deliver one typed notification per occurrence, handle missing fields,
    isolate throwing handlers and remove subscriptions on unload.
