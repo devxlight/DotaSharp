@@ -2,17 +2,71 @@
 #include "clock_diagnostics.h"
 #include "simulation.h"
 #include "game_frame.h"
+#include <type_traits>
 
 namespace
 {
 constexpr std::uintptr_t image = 0x7FF88ED10000;
 constexpr auto entry = image + 0x23D0330;
 static_assert(game_frame::Slot == 20);
-static_assert(!game_frame::Mismatch(0x6B2C2738, 0x6CFC000, image, entry));
-static_assert(game_frame::Mismatch(0x6B2C2739, 0x6CFC000, image, entry) != nullptr);
-static_assert(game_frame::Mismatch(0x6B2C2738, 0x6CFD000, image, entry) != nullptr);
-static_assert(game_frame::Mismatch(0x6B2C2738, 0x6CFC000, image, image + 0x23D0240) != nullptr);
-static_assert(game_frame::Mismatch(0x6B2C2738, 0x6CFC000, image, 0) != nullptr);
+constexpr game_frame::Build engine{0x6B25CA1E, 0x972000}, server{0x6B2C2738, 0x6CFC000};
+static_assert(!game_frame::Mismatch(engine, server, image, entry));
+static_assert(game_frame::Mismatch({0x6B25CA1F, engine.size}, server, image, entry) != nullptr);
+static_assert(game_frame::Mismatch({engine.stamp, 0x973000}, server, image, entry) != nullptr);
+static_assert(game_frame::Mismatch(engine, {0x6B2C2739, server.size}, image, entry) != nullptr);
+static_assert(game_frame::Mismatch(engine, {server.stamp, 0x6CFD000}, image, entry) != nullptr);
+static_assert(game_frame::Mismatch(engine, server, image, image + 0x23D0240) != nullptr);
+static_assert(game_frame::Mismatch(engine, server, image, 0) != nullptr);
+
+void TestGlobals()
+{
+    std::uintptr_t pointer = 0;
+    std::optional<std::uintptr_t> address;
+    bool slotReadable = false;
+    int slotReads = 0, sampleReads = 0;
+    game_frame::GlobalsSample sample;
+    auto read = [&](std::uintptr_t source, auto &out) {
+        if constexpr (std::is_same_v<decltype(out), std::uintptr_t &>)
+        {
+            ++slotReads;
+            assert(source == image + 0x597A6C0);
+            out = pointer;
+            return slotReadable;
+        }
+        else
+        {
+            ++sampleReads;
+            assert(source == pointer);
+            if (source != 0x10000 && source != 0x20000) return false;
+            const int tick = source == 0x10000 ? 10 : 11;
+            const float interval = 0.05f, time = tick * interval;
+            std::byte bytes[0x58]{};
+            std::memcpy(bytes + 0x30, &time, sizeof(time));
+            std::memcpy(bytes + 0x44, &tick, sizeof(tick));
+            std::memcpy(bytes + 0x54, &interval, sizeof(interval));
+            std::memcpy(&out, bytes, sizeof(bytes));
+            return true;
+        }
+    };
+    assert(!game_frame::ReadGlobals(0, read, address, sample) && slotReads == 0);
+    auto capture = [&] { return game_frame::ReadGlobals(image, read, address, sample); };
+    assert(!capture() && !address);
+    slotReadable = true;
+    assert(!capture() && address == 0);
+    pointer = image + 0x597A2E0;
+    assert(!capture() && address == pointer && sampleReads == 0);
+    pointer = 0x10000;
+    assert(capture() && address == pointer && sample.tickcount == 10);
+    SimulationClock clock;
+    assert(clock.Observe(sample.tickcount, sample.curtime, sample.interval) == 0);
+    pointer = 0x20000;
+    assert(capture() && address == pointer && sample.tickcount == 11);
+    assert(clock.Observe(sample.tickcount, sample.curtime, sample.interval) == 0.05f);
+    pointer = 0x30000;
+    assert(!capture() && address == pointer);
+    slotReadable = false;
+    assert(!capture() && !address && sampleReads == 3);
+}
 }
 
 static int rejections;
@@ -31,6 +85,7 @@ static void Dispatch(const char *, int slot, int, const char **)
 
 int main()
 {
+    TestGlobals();
     ClockDiagnostics stats;
     assert(!stats.lastResult && !stats.lastTickStep);
     stats.Record(-1, 10, 0);

@@ -26,7 +26,7 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
     std::optional<FrameHook> frame;
     std::uintptr_t frameTable = 0, frameTarget = 0;
     ClockDiagnostics stats;
-    const CGlobalVars *globals = nullptr;
+    std::uintptr_t serverBase = 0;
     SimulationClock clock;
     bool active = false, inMap = false, ended = false, warned = false, verified = false;
 
@@ -36,6 +36,20 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
         SIZE_T bytes = 0;
         return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void *>(address),
                                  &value, sizeof(value), &bytes) && bytes == sizeof(value);
+    }
+
+    static bool ReadBuild(HMODULE module, game_frame::Build &build)
+    {
+        const auto base = reinterpret_cast<std::uintptr_t>(module);
+        IMAGE_DOS_HEADER dos{};
+        IMAGE_NT_HEADERS64 nt{};
+        if (!module || !Read(base, dos) || dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew <= 0 ||
+            !Read(base + dos.e_lfanew, nt) || nt.Signature != IMAGE_NT_SIGNATURE ||
+            nt.FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64 ||
+            nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC)
+            return false;
+        build = {nt.FileHeader.TimeDateStamp, nt.OptionalHeader.SizeOfImage};
+        return true;
     }
 
     const char *InstallFrame(ISmmAPI *ismm)
@@ -62,21 +76,16 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
         if (!name || _wcsicmp(name + 1, L"server.dll") != 0)
             return "cannot verify server.dll as vtable owner";
 
-        auto base = reinterpret_cast<std::uintptr_t>(module);
-        IMAGE_DOS_HEADER dos{};
-        IMAGE_NT_HEADERS64 nt{};
-        if (!Read(base, dos) || dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew <= 0 ||
-            !Read(base + dos.e_lfanew, nt) || nt.Signature != IMAGE_NT_SIGNATURE ||
-            nt.FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64 ||
-            nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC)
-            return "cannot verify server.dll x64 PE headers";
-        if (auto reason = game_frame::Mismatch(nt.FileHeader.TimeDateStamp,
-                                               nt.OptionalHeader.SizeOfImage, base, target))
-            return reason;
+        game_frame::Build engineBuild{}, serverBuild{};
+        if (!ReadBuild(GetModuleHandleW(L"engine2.dll"), engineBuild))
+            return "cannot verify engine2.dll x64 PE headers";
+        if (!ReadBuild(module, serverBuild)) return "cannot verify server.dll x64 PE headers";
+        const auto base = reinterpret_cast<std::uintptr_t>(module);
+        if (auto reason = game_frame::Mismatch(engineBuild, serverBuild, base, target)) return reason;
 
         frameTable = table;
         frameTarget = target;
-        globals = ismm->GetCGlobals();
+        serverBase = base;
         frame.emplace(game_frame::Slot, this, nullptr, &DotaSharp::AfterFrame);
         frame->Add(server);
         return nullptr;
@@ -94,9 +103,10 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
         return reinterpret_cast<std::uintptr_t>(original) == frameTarget ? "yes" : "unknown";
     }
 
-    bool ReadGlobals(CGlobalVarsBase &sample) const
+    bool ReadGlobals(std::optional<std::uintptr_t> &address, game_frame::GlobalsSample &sample) const
     {
-        return globals && Read(reinterpret_cast<std::uintptr_t>(globals), sample);
+        return game_frame::ReadGlobals(serverBase,
+            [](std::uintptr_t source, auto &value) { return Read(source, value); }, address, sample);
     }
 
     void StartMap(const char *name)
@@ -136,15 +146,14 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
         if (ended) { ++stats.ended; return; }
         if (!simulating) { ++stats.notSimulating; return; }
 
-        // Metamod already cached this pointer. Never invoke IVEngineServer's
-        // GetServerGlobals or dereference the candidate pointer directly.
-        CGlobalVarsBase sample;
+        game_frame::GlobalsSample sample;
+        std::optional<std::uintptr_t> address;
         double delta = -1;
-        bool readable = ReadGlobals(sample);
+        bool readable = ReadGlobals(address, sample);
         if (readable)
         {
             const int previous = clock.tick;
-            delta = clock.Observe(sample.tickcount, sample.curtime, sample.m_flIntervalPerTick);
+            delta = clock.Observe(sample.tickcount, sample.curtime, sample.interval);
             stats.Record(previous, sample.tickcount, delta);
         }
         else ++stats.unreadable;
@@ -158,7 +167,7 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
                 {
                     char line[160];
                     std::snprintf(line, sizeof(line), "Invalid server clock: tick=%d time=%g interval=%g. Timers suspended.",
-                                  sample.tickcount, sample.curtime, sample.m_flIntervalPerTick);
+                                  sample.tickcount, sample.curtime, sample.interval);
                     LogLine(line);
                 }
             }
@@ -197,7 +206,7 @@ public:
         active = false;
         if (!hosting::Stop(LogLine)) { active = true; return false; }
         frame.reset();
-        globals = nullptr;
+        serverBase = 0;
         plugin_console::DetachAll();
         return true;
     }
@@ -232,10 +241,21 @@ void DotaSharp::PrintClock()
                    stats.levelInit.load(), stats.levelShutdown.load(), inMap, ended);
 
     // A fresh snapshot must never become an extra clock observation.
-    CGlobalVarsBase sample;
-    if (ReadGlobals(sample))
+    game_frame::GlobalsSample sample;
+    std::optional<std::uintptr_t> address;
+    const bool readable = ReadGlobals(address, sample);
+    if (!serverBase)
+        LogLine("globals source=disabled address=n/a");
+    else if (!address)
+        META_CONPRINTF("[DotaSharp] globals source=server.dll+0x%llX address=unreadable\n",
+                       game_frame::GlobalsSlotRva);
+    else
+        META_CONPRINTF("[DotaSharp] globals source=server.dll+0x%llX address=0x%llX%s\n",
+                       game_frame::GlobalsSlotRva, *address,
+                       *address == serverBase + game_frame::DefaultGlobalsRva ? " (placeholder)" : "");
+    if (readable)
         META_CONPRINTF("[DotaSharp] globals readable=1 tickcount=%d curtime=%.9g interval_per_tick=%.9g\n",
-                       sample.tickcount, sample.curtime, sample.m_flIntervalPerTick);
+                       sample.tickcount, sample.curtime, sample.interval);
     else
         LogLine("globals readable=0 tickcount=n/a curtime=n/a interval_per_tick=n/a");
 
@@ -316,10 +336,7 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
     inMap = ended = warned = verified = false;
     ismm->AddListener(this, this);
     if (auto reason = InstallFrame(ismm))
-    {
-        globals = ismm->GetCGlobals(); // Available to ds_clock even with timers suspended.
         META_CONPRINTF("[DotaSharp] Timers suspended. %s.\n", reason);
-    }
     active = true;
     return true;
 }

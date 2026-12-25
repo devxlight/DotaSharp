@@ -151,9 +151,10 @@ server still simulates occasional consecutive ticks, they count. There is
 no wall-time catch-up. Missing, invalid or discontinuous samples require
 a fresh consecutive pair before time advances.
 
-Timers require the inspected Windows x64 server build. Before installing
-the GameFrame post-hook, DotaSharp checks the loaded server.dll PE timestamp
-and image size and verifies slot 20 against the inspected function address.
+Timers require the inspected Windows x64 engine and server builds. Before
+installing the GameFrame post-hook, DotaSharp checks the PE timestamp and
+image size of both engine2.dll and server.dll and verifies slot 20 against
+the inspected function address.
 If verification fails, startup logs one `Timers suspended.` message with
 the reason. ABI 4, commands and level callbacks remain available. Timers
 and next-frame callbacks cannot advance. Record that line and the game
@@ -162,7 +163,10 @@ build, then defer timer checks until the binary has been reviewed.
 ### Milestone 7 checks
 
 Run `ds_clock` twice several seconds apart while the match is running.
-It reads globals without advancing the clock. Counts accumulate since
+It reads globals without advancing the clock. `source` names the pointer
+storage and `address` shows its current value. The server's placeholder
+between maps is rejected. During simulation, check for `readable=1`,
+increasing tickcount and advancing clock results. Counts accumulate since
 framework load across map changes. Registration precedes asynchronous
 installation. `installed=yes` means the live slot has changed and KHook
 reports the verified original target. Check `calls` for actual delivery.

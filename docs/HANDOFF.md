@@ -25,15 +25,19 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
+- Local f4525c5 after `ds_test_timers` confirmed GameFrame delivery.
+  `ds_clock` calls went from 2513 to 3122, simulating_true from 2185
+  to 2794 and unreadable from 2185 to 2794. Both snapshots showed
+  readable=0, OnLevelInit=2, OnLevelShutdown=1, inMap=1 and ended=0.
+  All 609 additional simulating calls failed before clock validation.
+- DotaSharp now samples the server's live globals pointer on the verified
+  engine/server pair. See [static evidence](#server-globals-evidence).
+  Check `ds_clock` twice several seconds apart during active simulation
+  and repeat [the timer checks](PLUGINS.md#milestone-7-checks). Live
+  recovery, dedicated mode and reload remain unverified.
 - Listen server at a3a2af5 started without a crash. After `map dota` reached
   `DOTA_GAMERULES_STATE_GAME_IN_PROGRESS`, `ds_test_timers` printed
-  "started at 0.000" twice and never printed PASS. Cause unknown.
-- Added read-only native `ds_clock` diagnostics. The ABI 4 slot 20 guard,
-  clock validation, timer dispatch and Metamod fork are unchanged. Capture
-  two snapshots several seconds apart during active simulation alongside
-  [the timer test](PLUGINS.md#milestone-7-checks). Compare hook calls,
-  rejected ticks, level events, raw samples and clock results before
-  proposing a fix. Dedicated testing and reload remain open.
+  "started at 0.000" twice and never printed PASS.
 - Local recovery confirmed with the hook disabled at a809f54. Dota started
   normally, ds_version showed a809f54858ca, ds_dotnet reported active ABI 4,
   ds_plugins list showed HelloPlugin and TestPlugin, and ds_hello Light worked.
@@ -139,7 +143,7 @@ callbacks on unload. In `tier0_perproject/convar.cpp`, static registration
 is guarded and unregistering destroys the pending lists. Pinning the DLL
 alone would leave the four built-ins without callbacks on the next load.
 
-DotaSharp now pins its DLL for the process and explicitly registers the four
+DotaSharp now pins its DLL for the process and explicitly registers the five
 built-ins on every load. After managed shutdown it detaches remaining callbacks
 using the latest registration refs. It keeps names, help and ownership records
 for the same ICvar instance. This relies on stable access indices. An ABI
@@ -149,11 +153,9 @@ mismatch in the game can crash the process despite exception handling.
 
 The local sources matched the upstream branch heads at review time. In
 s2sdk dota `8dcbf239`, `public/engine2/ivengineserver2.h` declares
-`GetServerGlobals` after `IsClientFullyAuthenticated`. This does not verify
-the retail vtable. In dota2-fix `3055ec5`, the Source 2 provider already
-calls that method during initialization. `MetamodSource::GetCGlobals` in
-`core/metamod.cpp` simply returns the cached pointer. DotaSharp never calls
-the engine getter. Clock sampling was removed at a809f54 and restored behind the guard below.
+`GetServerGlobals` after `IsClientFullyAuthenticated`. The fork calls
+through this declaration during initialization. The slot mismatch below
+explains why DotaSharp no longer consumes the cached result.
 
 ## Startup crash investigation (2026-12-25)
 
@@ -212,6 +214,58 @@ the SDK ISource2Server declaration. loader/gamedll.cpp patches Init (slot 3)
 using its own four-method declaration. ISource2ServerConfig hooks use a
 separate interface. The fork was unchanged.
 
+## Server globals evidence
+
+Offline inspection of the installed x64 binaries on 2026-12-25. Addresses
+below are module-relative. The server SHA-256 still matches the crash review.
+Engine2 SHA-256 is
+`8F000C815A5A1E2BC36BFDC23DD3A86B32DF616C79524FB68F7364D23D0F5A78`.
+
+### Metamod call
+
+- In dota2-fix 3055ec5, `provider_source2.cpp` assigns the result of
+  `engine->GetServerGlobals()` to gpGlobals. Installed metamod.2.dota.dll
+  requests Source2EngineToServer001 at 0x13326 and calls [vtable+0x260]
+  at 0x13356 (slot 76). It stores RAX at 0x23C910, returned by GetCGlobals
+  at 0x9110.
+- In engine2.dll the registration at 0x66C0 names that interface and its
+  factory at 0xA0D60 returns the object at 0x625A18. Its CEngineServer
+  vtable at 0x5522D0 maps slot 76 to 0x9FD40. This checks the server,
+  bounds-checks EDX as a player slot, then reads a client byte at +0x9FA.
+  The Steam authentication success path sets that byte at 0xF7FF7.
+  This strongly identifies IsClientFullyAuthenticated. Adjacent slot 77
+  at 0xA00A0 returns null or [engine2+0x91A9A0] + 0x58, consistent with
+  GetServerGlobals. DotaSharp calls neither slot.
+- The fork supplies no player argument and treats a boolean as a pointer.
+  The success path zero-extends the byte into EAX. Failure clears AL only,
+  so RAX can retain unrelated upper bits. This is an ABI error. The
+  inspected callee checks bounds and has no writes. No crash from this
+  call has been demonstrated, but dereferencing the cached value is unsafe.
+  The exact cached value during the failed test is unknown. The fork is
+  unchanged and still makes that call.
+
+### Live pointer and fields
+
+- Engine2+0xAC694 passes the server object +0x58 to Source2Server001
+  slot 12 at 0xAC69B. The call at 0xA22B4 supplies null. The server's
+  slot 12 at 0x23CFE60 stores the supplied pointer at 0x597A6C0, or
+  substitutes the default at 0x597A2E0 for null. The on-disk pointer also
+  targets that default. GameFrame loads the same cell at 0x23D05A7.
+- Before the slot 20 call at engine2+0xB425F, 0xB4224 passes the embedded
+  globals to 0x5D7B0. Helper 0x24910 multiplies the integer tick by the
+  float at +0x54 (interval per tick). The setup stores the float result
+  at +0x30 (curtime) and integer tick at +0x44 (tickcount). Server
+  GameFrame independently divides +0x30 by +0x54, adds 0.5 and truncates
+  to +0x44, then restores saved time and tick at 0x23D0904 and 0x23D092D.
+- Require engine2.dll timestamp 0x6B25CA1E and image size 0x972000 plus
+  server.dll timestamp 0x6B2C2738, size 0x6CFC000 and the slot 20 target
+  above before installing the hook. ReadProcessMemory copies the pointer
+  anew and then the 0x58-byte prefix for each sample. Reject missing,
+  partial, null and placeholder reads. Keep SimulationClock validation
+  and reset the baseline on failure. No virtual getter or cached fallback.
+  Native tests cover both builds, the slot check, synthetic field bytes,
+  pointer replacement, read failures and the placeholder.
+
 ## Open issues
 - Dedicated mode now rejects slot 0 and accepts only slot -1 with target 0
   or CT_NO_TARGET. Local console checks passed.
@@ -219,8 +273,8 @@ separate interface. The fork was unchanged.
   the first remote player cannot run server commands before multiplayer use.
 - Dedicated startup logged `Could not PreloadLibrary ... Access violation`
   for DotaSharp and .NET assemblies. Cause and impact are unknown.
-- The engine GetServerGlobals slot is unverified. Do not call it directly.
-  Check for advancing validated samples on both local modes after game updates.
+- The fork's GetCGlobals result remains unsafe for other consumers.
+  Reinspect both binaries after updates before changing the guards.
 - The root cause of the empty GetGameDir result is not proven.
 - A full game restart is required to replace framework DLLs.
 - gameinfo.gi may be overwritten by game updates.
