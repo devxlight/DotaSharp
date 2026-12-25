@@ -25,6 +25,9 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
+- Milestone 8 investigation is complete. See [EVENTS.md](EVENTS.md) for
+  the build 7052 offline evidence and proposed design. Implementation and
+  live verification on listen and dedicated servers remain pending.
 - Milestone 9's first slice is verified locally. Milestone 8 (game events)
   is next. The user reported the following results for `a6348c5`, build 7052.
   - On the local listen server, every `ds_gamedata` entry resolved and
