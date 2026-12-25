@@ -5,8 +5,8 @@ listen servers and online dedicated servers, initially on Windows x64.
 CounterStrikeSharp guides the feature set and developer experience. Validate
 each interface, event, layout and calling convention against Dota itself.
 
-Limit testing to local servers. Dedicated support and remote caller behavior
-remain unverified. Do not expose a server to the Internet.
+Limit testing to local servers. Remote caller behavior remains unverified.
+Multiplayer is blocked. Do not expose a server to the Internet.
 
 ## Foundations
 
@@ -32,20 +32,19 @@ with each new API.
 
 ## Server modes and engine services
 
-6. **Dedicated feasibility and caller safety (unverified).** At `2676f6e`
-   on build 7052, the dedicated console supplied (-1, 0) and plugin commands
-   rejected it. Verify startup and console handling only after retesting the
-   shared check in game with all four built-ins and HelloPlugin. Verify map
-   load, plugin reload and shutdown. Remote testing remains separate and
-   requires a second client. Compare listen host, dedicated
+6. **Dedicated feasibility and caller safety (local checks verified).**
+   At `05436d8` on build 7052 the dedicated console, plugin and framework
+   reloads and clean shutdown passed. Listen console checks also passed.
+   Remote testing remains unverified without a second client. Compare listen host, dedicated
    console and remote clients including the first player in slot 0. Record
    slot, target, forwarding with the current command flags and actual dispatch
    for each. Check built-ins as well as plugin commands. Require a reliable
    origin check, reject ambiguous callers and prove remote players cannot
    exercise server privileges. Block multiplayer support if this fails.
-7. **Server lifecycle and timers.** Verify GetServerGlobals and clock access
-   before use. Run next-frame, one-shot and repeating callbacks on the game
-   thread. Test pause, cancellation, map changes and unload with no late calls.
+7. **Server lifecycle and timers (ABI 4, awaiting game verification).**
+   Avoid direct GetServerGlobals calls and validate simulation time. Verify
+   [game-thread timers](PLUGINS.md#milestone-7-checks), cancellation, pause,
+   hibernation, map start/end and cleanup without late callbacks on both modes.
 8. **Game events.** Confirm names and payloads against live Dota events.
    Deliver one typed notification per occurrence, handle missing fields,
    isolate throwing handlers and remove subscriptions on unload.

@@ -104,10 +104,10 @@ matching text inside paths or longer options. Parsing failure stops loading.
 | Listen (no `-dedicated`) | (-1, CT_NO_TARGET), (0, 0) |
 
 Other pairs are logged and rejected. Slot 0 may be a remote player on a
-dedicated server. Accepted plugin commands still reach ABI 3 as slot -1
-with `Caller.IsServer` true. Dedicated startup and console handling await
-in-game retesting. Remote forwarding without `FCVAR_CLIENT_CAN_EXECUTE`
-remains unverified. Use only for local tests. Do not rely on
+dedicated server. Accepted plugin commands reach managed code as slot -1
+with `Caller.IsServer` true. Local dedicated and listen checks passed at
+`05436d8` on build 7052. Remote forwarding without `FCVAR_CLIENT_CAN_EXECUTE`
+remains unverified. Multiplayer stays blocked. Do not rely on
 `Caller.IsServer` for authentication.
 
 `IConVar<T>.Value` reads and writes bool, int, finite float or string.
@@ -116,6 +116,59 @@ Engine filters, equality and queued writes apply. Avoid recursive writes.
 Callback exceptions are logged. Unload, failed load, reload and shutdown
 detach callbacks and invalidate handles. ICvar retains searchable names and
 may retain values and help. Use the same type on reload.
+
+## Server lifecycle and timers
+
+Use matching ABI 4 builds. Access `framework.Server` on the game thread.
+
+```csharp
+var server = framework.Server;
+server.MapStarted += map => framework.Logger.Info($"Starting {map}");
+server.MapEnded += map => framework.Logger.Info($"Ending {map}");
+server.NextFrame(() => framework.Logger.Info("Next simulation tick"));
+var timer = server.Repeat(1, () => framework.Logger.Info($"Time {server.GameTime:F2}"));
+server.Once(5, timer.Cancel);
+```
+
+Time is measured in validated simulation seconds observed since map start
+or framework attachment. It resets after map end. A late framework load
+can report a start with an empty map name. Loading a plugin mid-map does
+not replay earlier events. Map end clears pending timers, including those
+created by end handlers. Subscriptions persist across maps until removed
+or the plugin closes. Unload, failed load, reload and framework shutdown
+clear that scope's callbacks and subscriptions.
+
+`NextFrame` and `Once(0, ...)` run on the next advancing simulation tick.
+Delays must be finite and nonnegative. Repeats require a positive interval.
+Call `Cancel()` on any handle, including from its own callback. A throwing
+timer is logged and cancelled. Repeats run at most once per tick and wait
+one interval from actual execution. Timers created in a timer callback
+wait until a later tick.
+
+No callbacks run on non-simulating frames or frozen ticks. During pause
+or hibernation, no simulation progress means no timer progress. If the
+server still simulates occasional consecutive ticks, they count. There is
+no wall-time catch-up. Missing, invalid or discontinuous samples require
+a fresh consecutive pair before time advances.
+
+### Milestone 7 checks
+
+Use HelloPlugin and TestPlugin only. Repeat on local listen and dedicated
+servers. See [the launch settings](HANDOFF.md#status). Check `ds_dotnet`
+for ABI 4 and look for the map start and advancing clock messages.
+
+1. Run `ds_test_timers`. Expect `Timers PASS next=1 once=1 repeat=3` after
+   about 1.5 simulation seconds. A start without a result while simulation
+   advances is a failure. Capture any server clock warning.
+2. Pause a running match, start the test, wait several seconds and resume.
+   Expect completion only after simulation resumes. If testing hibernation,
+   confirm the server stays alive and compare timing across sleep and wake.
+3. Run `ds_test_timers unload`, then `ds_plugins reload TestPlugin` within
+   ten simulation seconds. Expect collection and no probe failure. Repeat
+   with `map dota` instead of plugin reload. Expect one end and one start.
+4. Arm the probe again, unload and load DotaSharp through Metamod. Repeat
+   the timer test. Check for one PASS, no duplicate callbacks and no old
+   probe output after ten simulation seconds. Verify clean shutdown.
 
 ## Framework reload
 
@@ -138,7 +191,7 @@ with HelloPlugin and `map dota`, repeat this cycle at least three times.
    `ds_hello Light` produce no DotaSharp output while unloaded.
 2. Run `meta load addons/dotasharp/bin/win64/dotasharp`. Check for one
    HelloPlugin load and no console name collision.
-3. Run those five commands again. Check for one response each, active ABI 3
+3. Run those five commands again. Check for one response each, active ABI 4
    and a single HelloPlugin entry. Change `ds_greeting` to a different value,
    verify one change log and check the new greeting with `ds_hello Light`.
    Record whether the value survives the next cycle.

@@ -1,4 +1,5 @@
 #include "console.h"
+#include "simulation.h"
 
 static int rejections;
 static void LogLine(const char *line) noexcept
@@ -16,6 +17,18 @@ static void Dispatch(const char *, int slot, int, const char **)
 
 int main()
 {
+    SimulationClock clock;
+    assert(clock.Observe(10, 0.5f, 0.05f) == 0);
+    assert(clock.Observe(11, 0.55f, 0.05f) == 0.05f);
+    assert(clock.Observe(11, 0.55f, 0.05f) == 0);
+    assert(clock.Observe(500, 25, 0.05f) == 0);
+    assert(clock.Observe(501, 25, 0.05f) < 0);
+    assert(clock.Observe(1, 0.05f, 0.05f) == 0);
+    assert(clock.Observe(2, 0.1f, 0.05f) == 0.05f);
+    assert(clock.Observe(3, NAN, 0.05f) < 0);
+    assert(clock.Observe(4, 0.2f, 0) < 0);
+    assert(clock.Observe(5, 23, 0.05f) < 0);
+
     using namespace plugin_console;
     ICvar registry, other;
     char error[128];

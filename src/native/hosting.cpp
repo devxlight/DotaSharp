@@ -27,6 +27,8 @@ namespace
     using ManagedCommand = int (*)(const char *, uint32_t);
     ManagedCommand pingCore = nullptr;
     ManagedCommand pluginsCore = nullptr;
+    using ManagedEvent = int (*)(Event, double, const char *);
+    ManagedEvent eventCore = nullptr;
     using Initialize = int (*)(const NativeApi *);
     using Shutdown = int (*)();
     Shutdown shutdownCore = nullptr;
@@ -52,6 +54,11 @@ namespace
 }
 
 const char *Status() noexcept { return status; }
+
+int ServerEvent(Event kind, double delta, const char *map) noexcept
+{
+    return eventCore ? eventCore(kind, delta, map) : 3;
+}
 
 int Ping(const char *text) noexcept
 {
@@ -162,7 +169,12 @@ void Start(Log log, const char *version, Console console) noexcept
     if (rc != 0 || !plugins)
         return Fail(log, "cannot bind DotaSharp.Core.Plugins", rc);
 
-    const NativeApi api{3, sizeof(NativeApi), log, version,
+    void *serverEvent = nullptr;
+    rc = load(assembly, type, L"ServerEvent", UNMANAGEDCALLERSONLY_METHOD, nullptr, &serverEvent);
+    if (rc != 0 || !serverEvent)
+        return Fail(log, "cannot bind DotaSharp.Core.ServerEvent", rc);
+
+    const NativeApi api{4, sizeof(NativeApi), log, version,
                         static_cast<uint32_t>(strlen(version)), GetCurrentThreadId(), console};
     rc = reinterpret_cast<Initialize>(init)(&api);
     if (rc != 0)
@@ -170,7 +182,8 @@ void Start(Log log, const char *version, Console console) noexcept
     shutdownCore = reinterpret_cast<Shutdown>(stop);
     pluginsCore = reinterpret_cast<ManagedCommand>(plugins);
     pingCore = reinterpret_cast<ManagedCommand>(ping);
-    strcpy_s(status, "active (DotaSharp.Core, ABI 3)");
+    eventCore = reinterpret_cast<ManagedEvent>(serverEvent);
+    strcpy_s(status, "active (DotaSharp.Core, ABI 4)");
 }
 
 bool Stop(Log log) noexcept
@@ -186,6 +199,7 @@ bool Stop(Log log) noexcept
         }
     }
     pingCore = nullptr;
+    eventCore = nullptr;
     pluginsCore = nullptr;
     shutdownCore = nullptr;
     strcpy_s(status, "inactive");

@@ -3,10 +3,13 @@
 #define NOMINMAX
 #include <windows.h>
 #include <shellapi.h>
+#include <optional>
+#include "simulation.h"
 #include <charconv>
 #include <map>
 #include <string>
 #include <ISmmPlugin.h>
+#include <engine2/isource2server.h>
 #include <icvar.h>
 #include "version_gen.h"
 #include "hosting.h"
@@ -14,13 +17,98 @@
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
-class DotaSharp final : public ISmmPlugin
+class DotaSharp final : public ISmmPlugin, public IMetamodListener
 {
+    using FrameHook = KHook::Virtual<ISource2Server, void, bool, bool, bool>;
+    std::optional<FrameHook> frame;
+    const CGlobalVars *globals = nullptr;
+    SimulationClock clock;
+    bool active = false, inMap = false, ended = false, warned = false, verified = false;
+
+    void StartMap(const char *name)
+    {
+        inMap = true;
+        ended = warned = verified = false;
+        clock = {};
+        hosting::ServerEvent(hosting::Event::MapStart, 0, name ? name : "");
+    }
+
+    void OnLevelInit(const char *name, const char *, const char *, const char *, bool, bool) override
+    {
+        if (active && GetCurrentThreadId() == plugin_console::mainThread) StartMap(name);
+    }
+
+    void OnLevelShutdown() override
+    {
+        if (!active || GetCurrentThreadId() != plugin_console::mainThread) return;
+        ended = true;
+        if (inMap) hosting::ServerEvent(hosting::Event::MapEnd);
+        inMap = false;
+        clock = {};
+    }
+
+    void Tick(bool simulating)
+    {
+        if (GetCurrentThreadId() != plugin_console::mainThread || !active || ended) return;
+        if (!simulating) return;
+
+        // Metamod already cached this pointer. Never invoke IVEngineServer's
+        // GetServerGlobals or dereference the candidate pointer directly.
+        CGlobalVarsBase sample;
+        SIZE_T bytes = 0;
+        double delta = -1;
+        bool readable = globals && ReadProcessMemory(GetCurrentProcess(), globals, &sample, sizeof(sample), &bytes)
+            && bytes == sizeof(sample);
+        if (readable)
+            delta = clock.Observe(sample.tickcount, sample.curtime, sample.m_flIntervalPerTick);
+        if (delta < 0)
+        {
+            clock = {};
+            if (!warned)
+            {
+                if (!readable) LogLine("Server globals unavailable. Timers suspended.");
+                else
+                {
+                    char line[160];
+                    std::snprintf(line, sizeof(line), "Invalid server clock: tick=%d time=%g interval=%g. Timers suspended.",
+                                  sample.tickcount, sample.curtime, sample.m_flIntervalPerTick);
+                    LogLine(line);
+                }
+            }
+            warned = true;
+            return;
+        }
+        if (delta == 0) return;
+        if (!inMap)
+        {
+            // A late Metamod load missed level init. No map name is available.
+            auto previous = clock;
+            StartMap("");
+            clock = previous;
+            return;
+        }
+        if (!verified)
+        {
+            LogLine("Server simulation clock advancing.");
+            verified = true;
+        }
+        hosting::ServerEvent(hosting::Event::Tick, delta);
+    }
+
+    KHook::Return<void> AfterFrame(ISource2Server *, bool simulating, bool, bool)
+    {
+        Tick(simulating);
+        return { KHook::Action::Ignore };
+    }
+
 public:
     bool Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, bool late) override;
     bool Unload(char *, size_t) override
     {
-        if (!hosting::Stop(LogLine)) return false;
+        active = false;
+        if (!hosting::Stop(LogLine)) { active = true; return false; }
+        frame.reset();
+        globals = nullptr;
         plugin_console::DetachAll();
         return true;
     }
@@ -77,6 +165,13 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
     PLUGIN_SAVEVARS();
     ICvar *cvar = nullptr;
     GET_V_IFACE_CURRENT(GetEngineFactory, cvar, ICvar, CVAR_INTERFACE_VERSION);
+    auto factory = ismm->GetServerFactory(false);
+    auto server = factory ? static_cast<ISource2Server *>(factory(INTERFACEVERSION_SERVERGAMEDLL, nullptr)) : nullptr;
+    if (!server || !KHook::__exported__khook)
+    {
+        if (error) std::snprintf(error, maxlen, "Missing Source2Server001 or Metamod hook service");
+        return false;
+    }
     // Keep ownership refs and engine-facing strings alive until process exit.
     // SDK static command registration cannot be replayed after Metamod unload.
     HMODULE pinned = nullptr;
@@ -106,5 +201,12 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
         return false;
     PrintVersion();
     hosting::Start(LogLine, GetVersion(), plugin_console::Call);
+    globals = ismm->GetCGlobals();
+    clock = {};
+    inMap = ended = warned = verified = false;
+    ismm->AddListener(this, this);
+    frame.emplace(&ISource2Server::GameFrame, this, nullptr, &DotaSharp::AfterFrame);
+    frame->Add(server);
+    active = true;
     return true;
 }

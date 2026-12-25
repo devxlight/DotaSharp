@@ -41,7 +41,7 @@ internal static unsafe partial class Program
             string bad = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "Bad")).FullName, "Bad.dll");
             File.WriteAllText(bad, "invalid");
             byte version = 49;
-            Api api = new() { Version = 3, Size = 40, Log = &Log, Console = Bridge, MainThreadId = Framework.GetCurrentThreadId(),
+            Api api = new() { Version = 4, Size = 40, Log = &Log, Console = Bridge, MainThreadId = Framework.GetCurrentThreadId(),
                               FrameworkVersion = &version, VersionLength = 1 };
             Lines.Clear();
             Check(Init(&api) == 0);
@@ -104,6 +104,18 @@ internal static unsafe partial class Program
                 }
             }
             Values.Remove("sv_cheats");
+            StartMap();
+            fixed (byte* key = "ds_test_timers\0"u8)
+            {
+                byte** args = stackalloc byte*[1] { key };
+                notify(key, -1, 1, args);
+                for (int i = 0; i < 40; ++i) Check(Event(0, 0.05, null) == 0);
+                Check(Lines.Any(line => line.Contains("Timers PASS")));
+                notify(key, -1, 1, args);
+                Command("reload TestPlugin", "context collected", "Loaded TestPlugin");
+                for (int i = 0; i < 40; ++i) Check(Event(0, 0.05, null) == 0);
+                Check(!Lines.Any(line => line.Contains("Timers ")));
+            }
             Lines.Clear();
             Check(Stop() == 0 && Plugins(null, 0) == 3);
             Check(Lines.Contains("[Info] unload second") && Lines.Any(line => line.Contains("Beta load context collected")));

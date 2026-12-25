@@ -4,9 +4,25 @@ namespace DotaSharp.API;
 public interface IFramework
 {
     IPluginConsole Console { get; }
+    IServer Server { get; }
     string Version { get; }
     bool IsMainThread { get; }
     ILogger Logger { get; }
+}
+
+public interface IServer
+{
+    double GameTime { get; }
+    event System.Action<string> MapStarted;
+    event System.Action<string> MapEnded;
+    ITimerHandle NextFrame(System.Action callback);
+    ITimerHandle Once(double seconds, System.Action callback);
+    ITimerHandle Repeat(double seconds, System.Action callback);
+}
+
+public interface ITimerHandle
+{
+    void Cancel();
 }
 
 /// <summary>Writes synchronously on the game main thread.</summary>

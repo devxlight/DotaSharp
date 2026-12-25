@@ -45,7 +45,7 @@ public static unsafe class Bootstrap
     {
         try
         {
-            if (api == null || api->Size < sizeof(NativeApi) || api->Version != 3 ||
+            if (api == null || api->Size < sizeof(NativeApi) || api->Version != 4 ||
                 api->Log == null || api->FrameworkVersion == null || api->VersionLength is 0 or > 128)
                 return Invalid;
             if (api->MainThreadId != Framework.GetCurrentThreadId())
@@ -70,6 +70,36 @@ public static unsafe class Bootstrap
             try { current?.Close(); }
             catch (Exception cleanup) { Report(null, cleanup); }
             current = null;
+            return Failed;
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    public static int ServerEvent(int kind, double delta, byte* map)
+    {
+        try
+        {
+            var session = current;
+            if (session == null) return Inactive;
+            if (!session.IsMainThread) return WrongThread;
+            switch (kind)
+            {
+                case 0 when double.IsFinite(delta) && delta > 0 && delta <= 0.1:
+                    session.Clock.Advance(delta);
+                    break;
+                case 1 when map != null:
+                    session.Clock.Start(Marshal.PtrToStringUTF8((nint)map));
+                    break;
+                case 2:
+                    session.Clock.End();
+                    break;
+                default: return Invalid;
+            }
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Report(null, error);
             return Failed;
         }
     }

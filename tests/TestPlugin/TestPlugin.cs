@@ -11,6 +11,37 @@ public sealed class TestPlugin : IPlugin
     {
         var console = framework.Console;
         var log = framework.Logger;
+        var server = framework.Server;
+        server.MapStarted += map => log.Info($"TestPlugin map start: {map}");
+        server.MapEnded += map => log.Info($"TestPlugin map end: {map}");
+        console.AddCommand("ds_test_timers", "Test timers or arm an unload probe.", command =>
+        {
+            if (command.ArgCount == 2 && command.GetArg(1) == "unload")
+            {
+                server.Once(10, () => log.Error("FAIL unload probe fired"));
+                log.Info("Unload probe armed. Reload TestPlugin or change map within 10 simulation seconds.");
+                return;
+            }
+            double start = server.GameTime;
+            int frames = 0, singles = 0, repeats = 0;
+            bool ok = true;
+            log.Info($"Timer test started at {start:F3}");
+            server.NextFrame(() => { ++frames; ok &= server.GameTime > start && framework.IsMainThread; });
+            server.Once(0.5, () => { ++singles; ok &= server.GameTime - start >= 0.499 && framework.IsMainThread; });
+            server.NextFrame(() => ok = false).Cancel();
+            ITimerHandle repeating = null;
+            repeating = server.Repeat(0.2, () =>
+            {
+                ok &= framework.IsMainThread;
+                if (++repeats == 3) repeating.Cancel();
+            });
+            server.Once(1.5, () =>
+            {
+                repeating.Cancel();
+                ok &= frames == 1 && singles == 1 && repeats == 3 && framework.IsMainThread;
+                log.Info($"Timers {(ok ? "PASS" : "FAIL")} next={frames} once={singles} repeat={repeats} elapsed={server.GameTime - start:F3}");
+            });
+        });
 
         IConVar<T> Create<T>(string name, T initial)
         {

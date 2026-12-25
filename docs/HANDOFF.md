@@ -12,7 +12,7 @@
 
 ## Goal
 A CounterStrikeSharp-like C# framework for LAN listen servers and online
-dedicated Dota 2 servers on Windows x64. Dedicated support is unverified.
+dedicated Dota 2 servers on Windows x64. Multiplayer remains blocked.
 Testing is limited to a local server.
 
 ## Locations
@@ -25,10 +25,15 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
-- Milestone 6 is pending in-game verification of dedicated startup and
-  console dispatch with the new shared caller check. Remote clients remain
-  unverified. Retest `ds_version`, `ds_ping hello`, `ds_dotnet`,
-  `ds_plugins list` and `ds_hello Light` on both local server modes.
+- Milestone 7 implemented with ABI 4. Managed tests passed locally. Run
+  [the timer checks](PLUGINS.md#milestone-7-checks) on both local server modes.
+  Install the framework, HelloPlugin and only TestPlugin from TestPlugins.
+- Milestone 6 local checks passed at `05436d8`, build 7052. With `-dedicated`,
+  `ds_version`, `ds_dotnet`, `ds_ping`, `ds_hello`, plugin reload, Meta unload/load
+  and clean exit with `quit` passed without rejections. On a listen server
+  with `map dota`, `ds_version`, `ds_plugins list` and `ds_hello` passed.
+  No second client is available. Remote checks remain open and multiplayer
+  stays blocked.
 - Dedicated observation at `2676f6e` on Windows x64, Dota build 7052.
   `meta list` showed dotasharp and `ds_version` responded before built-ins
   had caller checks. `ds_hello Light` logged
@@ -131,15 +136,35 @@ using the latest registration refs. It keeps names, help and ownership records
 for the same ICvar instance. This relies on stable access indices. An ABI
 mismatch in the game can crash the process despite exception handling.
 
+## Milestone 7 SDK review
+
+The local sources matched the upstream branch heads at review time. In
+s2sdk dota `8dcbf239`, `public/engine2/ivengineserver2.h` declares
+`GetServerGlobals` after `IsClientFullyAuthenticated`. This does not verify
+the retail vtable. In dota2-fix `3055ec5`, the Source 2 provider already
+calls that method during initialization. `MetamodSource::GetCGlobals` in
+`core/metamod.cpp` simply returns the cached pointer. DotaSharp never calls
+the engine getter. It copies a bounded SDK snapshot via ReadProcessMemory
+on the current process and checks tickcount, curtime and m_flIntervalPerTick
+against each other. See `public/entity2/globalvars_base.h`. Invalid samples
+suspend timers. No wall clock fallback is used.
+
+The fork forwards game loop init/shutdown to IMetamodListener. The SDK's
+`public/engine2/isource2server.h` declares GameFrame on Source2Server001.
+A typed KHook post-hook observes engine calls without invoking the method
+or hardcoding a slot. The live hook signature, level delivery and clock layout
+still need in-game confirmation. A mismatch can prevent ticks or crash Dota.
+Record clock diagnostics and whether the timer test completes after Meta reload.
+
 ## Open issues
 - Dedicated mode now rejects slot 0 and accepts only slot -1 with target 0
-  or CT_NO_TARGET. Verify [caller rules](PLUGINS.md#console-api) in game.
+  or CT_NO_TARGET. Local console checks passed.
   Remote forwarding without `FCVAR_CLIENT_CAN_EXECUTE` is unknown. Verify
   the first remote player cannot run server commands before multiplayer use.
 - Dedicated startup logged `Could not PreloadLibrary ... Access violation`
   for DotaSharp and .NET assemblies. Cause and impact are unknown.
-- GetServerGlobals may have a vtable mismatch between the SDK (alliedmodders/s2sdk,
-  dota) and the game. Verify before milestone 6.
+- The engine GetServerGlobals slot is unverified. Do not call it directly.
+  Check for advancing validated samples on both local modes after game updates.
 - The root cause of the empty GetGameDir result is not proven.
 - A full game restart is required to replace framework DLLs.
 - gameinfo.gi may be overwritten by game updates.

@@ -12,13 +12,16 @@ internal sealed unsafe class Framework : IFramework, ILogger
     private delegate* unmanaged<byte*, void> log;
     private volatile bool disposed;
 
-    internal Framework(uint threadId, string version, delegate* unmanaged<byte*, void> log, nint bridge)
+    internal Framework(uint threadId, string version, delegate* unmanaged<byte*, void> log, nint bridge,
+                       ServerClock clock = null)
     {
         this.threadId = threadId;
         this.version = version;
         this.log = log;
         this.bridge = bridge;
         Console = new PluginConsole(this, bridge);
+        Clock = clock ?? new ServerClock();
+        Server = new PluginServer(this, Clock);
     }
 
     [DllImport("kernel32.dll")]
@@ -60,10 +63,13 @@ internal sealed unsafe class Framework : IFramework, ILogger
 
     private readonly nint bridge;
     public IPluginConsole Console { get; }
-    internal Framework CreateScope() => new(threadId, version, log, bridge);
+    internal ServerClock Clock { get; }
+    public IServer Server { get; }
+    internal Framework CreateScope() => new(threadId, version, log, bridge, Clock);
 
     internal void Close()
     {
+        ((PluginServer)Server).Close();
         ((PluginConsole)Console).Close();
         disposed = true;
         log = null;

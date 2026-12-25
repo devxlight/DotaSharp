@@ -1,8 +1,9 @@
 # DotaSharp
 
 DotaSharp is a server-side C# framework in development for Dota 2 on Windows x64.
-Milestones 1-5 are verified on a local listen server. Remote client behavior
-and dedicated support remain unverified. See the [plugin guide](docs/PLUGINS.md)
+Milestones 1-5 are verified on a local listen server. Local dedicated console
+checks passed at `05436d8`. Remote clients remain unverified and multiplayer
+is blocked. See the [plugin guide](docs/PLUGINS.md)
 for the separate HelloPlugin artifact and `ds_plugins` commands, or the
 [roadmap](docs/ROADMAP.md) for planned features.
 
@@ -34,7 +35,7 @@ HelloPlugin adds `ds_hello "Dota server"`
 and a string convar, `ds_greeting`. See the [console API](docs/PLUGINS.md#console-api)
 for caller restrictions, cleanup and engine limitations.
 
-## Hosting and ABI 3
+## Hosting and ABI 4
 
 The plugin resolves files beside its own DLL. nethost locates the installed
 hostfxr, which selects a compatible runtime using the runtime configuration.
@@ -45,7 +46,9 @@ before replacing framework DLLs.** Plugin DLLs can be replaced live.
 
 ### Managed services
 
-Plugins reference only DotaSharp.API (net10.0). Core implements
+Plugins reference only DotaSharp.API (net10.0). Use matching ABI 4 artifacts
+for [server lifecycle and timers](docs/PLUGINS.md#server-lifecycle-and-timers).
+Core implements
 `IFramework` for one load session. `Version` matches the native version including
 the commit. `IsMainThread` checks the Windows thread that loaded the plugin.
 Both are safe to query from workers while active. `Logger` supplies an
@@ -60,7 +63,7 @@ Initialize borrows a table with the following fields in order.
 
 | Offset | Field | Requirement |
 | --- | --- | --- |
-| 0 | ABI version | Exactly 3 |
+| 0 | ABI version | Exactly 4 |
 | 4 | Byte size | At least 40, trailing fields ignored |
 | 8 | Log callback | Non-null void function taking a UTF-8 C string |
 | 16 | Framework version pointer | Non-null UTF-8 bytes copied during Initialize |
@@ -97,6 +100,11 @@ arguments, 2 for a managed exception, 3 for invalid lifecycle state and
 4 for the wrong thread. Managed failures log the exception type, message
 and stack trace through the callback. Native callbacks must never throw.
 Only a fresh Initialize can reactivate services after Shutdown.
+
+ABI 4 keeps the 40-byte table and adds the required managed entry point
+`int ServerEvent(int kind, double delta, const char* map)`. It runs on the
+game thread. Kind 0 advances simulation by delta seconds, 1 starts a map
+with a borrowed UTF-8 name and 2 ends the map. Unused arguments are zero.
 
 Run `dotnet run --project tests/Managed -c Release` on Windows for contract
 tests. CI also runs a native host against a copy of the packaged binaries.

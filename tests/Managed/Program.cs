@@ -34,6 +34,8 @@ internal static unsafe partial class Program
                           FrameworkVersion = version, VersionLength = 2 };
         Check(Init(&api) == 1);
         api.Version = 3;
+        Check(Init(&api) == 1);
+        api.Version = 4;
         api.Size = 39;
         Check(Init(&api) == 1);
         api.Size = 40;
@@ -54,6 +56,7 @@ internal static unsafe partial class Program
             var services = Bootstrap.Services;
             Check(services.Version == "v3" && services.IsMainThread);
             TestConsole(services.Console);
+            TestTimers(services);
             var logger = services.Logger;
             logger.Warning("test");
             Check(Lines[^1] == "[Warning] test");

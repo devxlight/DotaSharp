@@ -36,8 +36,11 @@ int main()
         const char *args[]{"ds_hello", "Dota server"};
         dispatch(args[0], -1, 2, args);
         if (!strstr(last, "Hello, Dota server!")) return 12;
-        if (messages != i || !strstr(hosting::Status(), "ABI 3"))
+        if (messages != i || !strstr(hosting::Status(), "ABI 4"))
             return 1;
+        if (hosting::ServerEvent(hosting::Event::MapStart, 0, "dota") ||
+            hosting::ServerEvent(hosting::Event::Tick, 0.033) ||
+            hosting::ServerEvent(hosting::Event::MapEnd)) return 13;
         if (hosting::Ping("") || strcmp(last, "[Info] pong"))
             return 2;
         if (hosting::Ping("100% \xE7\x95\x8C") || strcmp(last, "[Info] pong 100% \xE7\x95\x8C"))
@@ -51,7 +54,8 @@ int main()
             return 9;
         if (!hosting::Stop(Log) || strcmp(hosting::Status(), "inactive") || hosting::Ping("") != 3)
             return 6;
-        if (registrations || unloads != loads || collections != loads || hosting::Plugins("list") != 3)
+        if (hosting::ServerEvent(hosting::Event::Tick, 0.033) != 3 ||
+            registrations || unloads != loads || collections != loads || hosting::Plugins("list") != 3)
             return 10;
     }
     if (remove("DotaSharp.Core.runtimeconfig.json"))
