@@ -39,6 +39,29 @@ Testing is limited to a local server.
   The local managed ABI and plugin tests passed. Windows CI runs the
   synthetic native tests. Dota was not launched. The installed ABI 5
   files and saved gamedata variants predate this change.
+- The user reports slice 1 verified in both local modes on `e343a27`.
+  Listen server hero kills showed `npc_dota_hero_windrunner` as attacker
+  and `npc_dota_creep_lane` as victim. `ds_entity 1262` returned handle
+  `0x89E984EE` before and after mid-match Meta unload/load.
+  `ds_entity -1` returned `reason=range`. All participant lookups were
+  `ok`, with every failure counter zero.
+  On dedicated, bot attackers resolved as `npc_dota_hero_razor`,
+  `npc_dota_hero_viper` and `npc_dota_hero_bloodseeker`.
+  `ds_entity 1307` returned `npc_dota_hero_razor`. After `map dota`,
+  the `ok` count rose from 156 to 170 and every failure counter remained
+  zero. Milestone 10 slice 1 is verified in both local modes.
+  In-game entity gamedata failure isolation remains pending.
+- Prepared `D:\Projects\gamedata-tests\e343a27\original.gamedata` as
+  an exact copy of the installed file. Its SHA-256 is
+  `BC4E1B2885523C2E7B86E18844F2212FDB865AA3658282A40AE743E52801C34F`.
+  `no-entity.gamedata` removes only the `entity_root` line and has SHA-256
+  `943DE73B1ACD9BC28D29EF3C9B4B61314CF0360C9159CFB00AE28B3EE04ED0B6`.
+  Neither variant was installed. With the no-entity variant, code predicts
+  `ds_entities` reports `entity resolver: missing or invalid entity_root`
+  and victim and attacker counters show only zero values. `ds_entity 0`
+  reports `reason=disabled`. `ds_events` keeps its resolver and three
+  registrations. `ds_test_timers` passes during simulation because entity
+  group failure does not invalidate timer records or the GameFrame hook.
 - All six entity signatures matched once on 7052. The two event sites
   resolve to server.dll+0x60B5788 and helper +0x228E6B0. The initialization
   and list publication operands corroborate the other cells. See

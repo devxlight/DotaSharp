@@ -88,10 +88,14 @@ the shared address resolver. The milestone numbers below remain stable.
    coverage remains open.
    Native CI and the listen-server tests above cover failure isolation.
    Extend the resolver as later features need more entries.
-10. **Entities and schema ([design](ENTITIES.md)).** ABI 6 implements
-    slice 1, read-only kill participant snapshots and diagnostics.
-    [Verification in both local modes](PLUGINS.md#milestone-10-slice-1-checks)
-    is pending. Later slices will resolve field types at runtime, enumerate entities,
+10. **Entities and schema ([design](ENTITIES.md)).** ABI 6 slice 1,
+    read-only kill participant snapshots, is verified on local listen and
+    dedicated servers on `e343a27`. Hero attackers and creep victims
+    resolved. Handle `0x89E984EE` for index 1262 survived a listen Meta
+    reload. Dedicated `ds_entity 1307` resolved to Razor. After `map dota`,
+    successful lookups rose from 156 to 170 with zero failures.
+    In-game entity gamedata failure isolation remains pending.
+    Later slices will resolve field types at runtime, enumerate entities,
     read a known field and verify a supported write on a test entity. Reject
     mismatched types and stale handles after destruction, reuse or map change.
 11. **Player management.** Track connect, authentication, team, hero,
