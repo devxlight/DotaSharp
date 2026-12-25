@@ -25,6 +25,19 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
+- Milestone 9's first slice is verified locally. Milestone 8 (game events)
+  is next. The user reported the following results for `a6348c5`, build 7052.
+  - On the local listen server, every `ds_gamedata` entry resolved and
+    `ds_test_timers` passed. One Meta unload/load cycle with an armed probe
+    retained the same `slot_20_target`. No probe output appeared and timers
+    passed again after reload.
+  - On the local dedicated server, every `ds_gamedata` entry resolved and
+    `ds_test_timers` passed. The hook was installed and the clock advanced
+    with zero invalid or unreadable samples.
+  - Dedicated Meta reload was not tested on this commit. Game data failure
+    cases have native CI coverage only. Both remain unverified in game.
+- Removed only ThrowingPlugin from the local installation after testing.
+  HelloPlugin and TestPlugin remain installed.
 - Milestone 9's first slice moved ahead of milestone 8 because events and
   later milestones depend on build-specific address resolution. See the
   [format and update procedure](GAMEDATA.md). The package ships
@@ -36,8 +49,6 @@ Testing is limited to a local server.
   server code section for each pattern. GameFrame was at RVA 0x23D0330,
   GlobalsAccess at 0x23D05A7 and SetGlobals at 0x23CFE60. Their operands
   and the on-disk vtable agree with the recorded values below.
-  These checks used files only. In-game verification of the new resolver,
-  diagnostics and Meta reload on both local modes remains open.
 - `ds_gamedata` uses the built-in caller check. Review the addresses and
   status alongside `ds_clock`. An invalid required record suspends timers
   with one reason. Independent signatures can fail separately. The hook

@@ -60,14 +60,19 @@ the shared address resolver. The milestone numbers below remain stable.
    violations now include both plugins. Cause and impact remain unknown.
    See [local results and log evidence](HANDOFF.md#status). Remote checks
    remain open and multiplayer stays blocked.
-8. **Game events.** Confirm names and payloads against live Dota events.
+8. **Game events (next).** Confirm names and payloads against live Dota events.
    Deliver one typed notification per occurrence, handle missing fields,
    isolate throwing handlers and remove subscriptions on unload.
-9. **Game data and signatures (first slice implemented, live checks open).**
+9. **Game data and signatures (first slice verified locally).**
    [Game data v1](GAMEDATA.md) supplies GameFrame and globals for an exact
    platform and PE build pair. Require unique matches in the named module's
-   code and validate fields and addresses before use. Verify `ds_gamedata`,
-   isolated failures, timers and repeated Meta reloads on both local modes.
+   code and validate fields and addresses before use. At `a6348c5`, build
+   7052, every `ds_gamedata` entry resolved and timers passed in both local
+   modes. One armed listen-server Meta reload retained the slot target,
+   produced no probe output and passed timers again. The dedicated hook
+   installed and the clock advanced with no invalid or unreadable samples.
+   Dedicated Meta reload on this build and repeated reloads remain open.
+   Failure cases have native CI coverage only. Verify isolation in game.
    Extend the resolver as later features need more entries.
 10. **Entities and schema.** Resolve field types at runtime. Enumerate entities,
     read a known field and verify a supported write on a test entity. Reject
