@@ -60,10 +60,11 @@ the shared address resolver. The milestone numbers below remain stable.
    violations now include both plugins. Cause and impact remain unknown.
    See [local results and log evidence](HANDOFF.md#status). Remote checks
    remain open and multiplayer stays blocked.
-8. **Game events (verified on a local listen server, dedicated pending).**
-   Confirm names and payloads against live Dota events.
-   Deliver one typed notification per occurrence, handle missing fields,
-   isolate throwing handlers and remove subscriptions on unload.
+8. **Game events (verified in both local modes).** On `9c64b0a` all three
+   events registered and native and managed counts matched, including
+   dedicated bot casts. Handler isolation, plugin reload, Meta reload and
+   map changes passed. The late-load map name was empty in both modes.
+   In-game event and timer gamedata failure isolation remains pending.
 9. **Game data and signatures (first slice verified locally).**
    [Game data v1](GAMEDATA.md) supplies GameFrame and globals for an exact
    platform and PE build pair. Require unique matches in the named module's
@@ -72,7 +73,10 @@ the shared address resolver. The milestone numbers below remain stable.
    modes. One armed listen-server Meta reload retained the slot target,
    produced no probe output and passed timers again. The dedicated hook
    installed and the clock advanced with no invalid or unreadable samples.
-   Dedicated Meta reload on this build and repeated reloads remain open.
+   On `9c64b0a` a mid-match dedicated Meta unload/load retained
+   `slot_20_target=0x2D4BDEF0800` with no invalid or unreadable samples.
+   Timers passed after reload and after `map dota`. Repeated Meta reload
+   coverage remains open.
    Failure cases have native CI coverage only. Verify isolation in game.
    Extend the resolver as later features need more entries.
 10. **Entities and schema.** Resolve field types at runtime. Enumerate entities,

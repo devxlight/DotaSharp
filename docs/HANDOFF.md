@@ -25,8 +25,26 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
-- Milestone 8 is verified on a local listen server, dedicated pending.
-  The user reported these results for `9c64b0a`.
+- Milestone 8 is verified in both local modes on `9c64b0a`. In-game
+  event and timer gamedata failure isolation remains pending.
+- The user reported these local dedicated server results for `9c64b0a`.
+  - All three listeners registered and native and managed counts matched
+    for each event, including bot ability casts. The intentional handler
+    exception was isolated. TestPlugin reload passed.
+  - Mid-match Meta unload/load passed. `slot_20_target` remained
+    `0x2D4BDEF0800`, the clock had no invalid or unreadable samples and
+    `ds_test_timers` passed. This closes the dedicated Meta reload gap
+    for milestone 9's first slice.
+  - After `map dota`, listeners remained registered, counts continued
+    and timers passed. The empty map name after late load recurred.
+  - The SHA-256-checked backup is
+    `D:\Projects\dotasharp-logs\dedicated-9c64b0a-20261225-231700184.log`.
+    No TestPlugin map start/end lines or DotaSharp console errors appeared
+    in the file. Lines 72 through 79 logged eight PreloadLibrary access
+    violations at 23:01:07. Logging continued through Source2Shutdown
+    and ShutdownSource2Logging at 23:16:22. The log does not independently
+    confirm the reported map callbacks.
+- The user reported these local listen server results for `9c64b0a`.
   - ABI 5 was active. Every `ds_gamedata` entry and the event resolver
     resolved. All three listeners registered.
   - Native and managed counts matched for `dota_game_state_change`,
@@ -45,9 +63,7 @@ Testing is limited to a local server.
     casts. `ds_test_timers` passed once.
   - **Open issue.** After the late load, TestPlugin logged `map start:`
     with an empty map name.
-  - Dedicated server events and in-game isolation of event and timer
-    gamedata failures remain unverified. See [the event checks](PLUGINS.md#milestone-8-checks).
-    Deferred Meta unload from inside an event handler has offline coverage
+  - Deferred Meta unload from inside an event handler has offline coverage
     only because no plugin API can trigger it.
 - Milestone 8 installation and offline checks for `9c64b0a`.
   [EVENTS.md](EVENTS.md) records the offline build 7052 checks. The local
@@ -66,8 +82,8 @@ Testing is limited to a local server.
   - On the local dedicated server, every `ds_gamedata` entry resolved and
     `ds_test_timers` passed. The hook was installed and the clock advanced
     with zero invalid or unreadable samples.
-  - Dedicated Meta reload was not tested on this commit. Game data failure
-    cases have native CI coverage only. Both remain unverified in game.
+  - Dedicated Meta reload was subsequently verified on `9c64b0a`.
+    Game data failure cases have native CI coverage only.
 - Removed only ThrowingPlugin from the local installation after testing.
   HelloPlugin and TestPlugin remain installed.
 - Milestone 9's first slice moved ahead of milestone 8 because events and
@@ -202,6 +218,99 @@ Testing is limited to a local server.
   or NUL, 19 LF and a final CRLF). The log shows autoexec.cfg execution but
   no open, error or marker for the test CFG. Cause unknown.
 - Roadmap: docs/ROADMAP.md. Project rules: AGENTS.md.
+
+## Gamedata isolation checks
+
+Prepared in `D:\Projects\gamedata-tests` without installing any file.
+`original.gamedata` matches the installed file byte for byte (SHA-256
+`0F9D889A6AA944181AEF5021605B2D46002348A9A4ABE4C777C71E2465B2C023`).
+Reinserting each removed line, including its original newline, recovered
+the original bytes. These are predictions for `9c64b0a`, not live results.
+Assume a fresh Meta load, the same supported build, TestPlugin loaded,
+an advancing match and no other errors. Replace angle brackets with
+runtime values. Each address varies independently. Times use three decimals.
+
+### no-event.gamedata
+
+Only `event_layout` is missing. In `src/native/gamedata.cpp`, ResolveEvents
+returns an error before publishing the manager. Resolve still validates
+the timer records. The event group is reported separately from the entries
+listed by `ds_gamedata`.
+
+Expected `ds_events` output
+
+```text
+[DotaSharp] event resolver disabled: missing or invalid event layout, methods or site
+[DotaSharp] dota_game_state_change registered=0 native=0 managed=0 last_error=none
+[DotaSharp] entity_killed registered=0 native=0 managed=0 last_error=none
+[DotaSharp] dota_player_used_ability registered=0 native=0 managed=0 last_error=none
+```
+
+Expected `ds_gamedata` output with live globals
+
+```text
+[DotaSharp] GameFrame address=0x<HEX> status=resolved
+[DotaSharp] GlobalsAccess address=0x<HEX> status=resolved
+[DotaSharp] SetGlobals address=0x<HEX> status=resolved
+[DotaSharp] curtime address=0x<HEX> status=resolved
+[DotaSharp] default_rva address=0x<HEX> status=resolved
+[DotaSharp] engine2.dll address=0x<HEX> status=resolved
+[DotaSharp] frame_rva address=0x<HEX> status=resolved
+[DotaSharp] frame_slot address=0x<HEX> status=resolved
+[DotaSharp] globals_rva address=0x<HEX> status=resolved
+[DotaSharp] interval address=0x<HEX> status=resolved
+[DotaSharp] server.dll address=0x<HEX> status=resolved
+[DotaSharp] tickcount address=0x<HEX> status=resolved
+```
+
+Expected `ds_test_timers` output after about 1.5 simulation seconds
+
+```text
+[DotaSharp] [Info] Timer test started at <start>
+[DotaSharp] [Info] Timers PASS next=1 once=1 repeat=3 elapsed=<elapsed>
+```
+
+### no-timer.gamedata
+
+Only the `signature GameFrame` line is missing. Resolve retains the
+validated event layout. In `src/native/plugin.cpp`, InstallFrame returns
+before attaching the hook, while Load still activates the event listener.
+
+Expected `ds_events` output with matching counts per name
+
+```text
+[DotaSharp] event resolver: resolved
+[DotaSharp] dota_game_state_change registered=1 native=<states> managed=<states> last_error=none
+[DotaSharp] entity_killed registered=1 native=<kills> managed=<kills> last_error=none
+[DotaSharp] dota_player_used_ability registered=1 native=<casts> managed=<casts> last_error=none
+```
+
+Expected `ds_gamedata` output
+
+```text
+[DotaSharp] timers disabled: GameFrame missing entry
+[DotaSharp] GameFrame address=n/a status=missing entry
+[DotaSharp] GlobalsAccess address=0x<HEX> status=resolved
+[DotaSharp] SetGlobals address=0x<HEX> status=resolved
+[DotaSharp] curtime address=n/a status=no live sample
+[DotaSharp] default_rva address=0x<HEX> status=resolved
+[DotaSharp] engine2.dll address=0x<HEX> status=resolved
+[DotaSharp] frame_rva address=n/a status=GameFrame signature mismatch
+[DotaSharp] frame_slot address=0x<HEX> status=resolved
+[DotaSharp] globals_rva address=0x<HEX> status=resolved
+[DotaSharp] interval address=n/a status=no live sample
+[DotaSharp] server.dll address=0x<HEX> status=resolved
+[DotaSharp] tickcount address=n/a status=no live sample
+```
+
+Expected `ds_test_timers` output
+
+```text
+[DotaSharp] [Info] Timer test started at 0.000
+```
+
+The managed clock never advances. TestPlugin schedules its result in a
+timer callback, so neither PASS nor FAIL should follow.
 
 ## History
 1. Official MetaMod:Source made Dota 2 close within seconds. Codex found the bug
