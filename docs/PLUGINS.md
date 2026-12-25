@@ -151,6 +151,14 @@ server still simulates occasional consecutive ticks, they count. There is
 no wall-time catch-up. Missing, invalid or discontinuous samples require
 a fresh consecutive pair before time advances.
 
+Timers require the inspected Windows x64 server build. Before installing
+the GameFrame post-hook, DotaSharp checks the loaded server.dll PE timestamp
+and image size and verifies slot 20 against the inspected function address.
+If verification fails, startup logs one `Timers suspended.` message with
+the reason. ABI 4, commands and level callbacks remain available. Timers
+and next-frame callbacks cannot advance. Record that line and the game
+build, then defer timer checks until the binary has been reviewed.
+
 ### Milestone 7 checks
 
 Use HelloPlugin and TestPlugin only. Repeat on local listen and dedicated

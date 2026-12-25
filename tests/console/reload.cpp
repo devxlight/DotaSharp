@@ -1,5 +1,18 @@
 #include "console.h"
 #include "simulation.h"
+#include "game_frame.h"
+
+namespace
+{
+constexpr std::uintptr_t image = 0x7FF88ED10000;
+constexpr auto entry = image + 0x23D0330;
+static_assert(game_frame::Slot == 20);
+static_assert(!game_frame::Mismatch(0x6B2C2738, 0x6CFC000, image, entry));
+static_assert(game_frame::Mismatch(0x6B2C2739, 0x6CFC000, image, entry) != nullptr);
+static_assert(game_frame::Mismatch(0x6B2C2738, 0x6CFD000, image, entry) != nullptr);
+static_assert(game_frame::Mismatch(0x6B2C2738, 0x6CFC000, image, image + 0x23D0240) != nullptr);
+static_assert(game_frame::Mismatch(0x6B2C2738, 0x6CFC000, image, 0) != nullptr);
+}
 
 static int rejections;
 static void LogLine(const char *line) noexcept

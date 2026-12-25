@@ -25,11 +25,12 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
-- ABI 4 remains enabled. The native GameFrame hook and its service lookup
-  are removed. Load logs timer suspension once. No ticks, fallback clock or
-  synthetic late map start. Metamod level callbacks remain registered.
-  Managed API and ABI tests passed locally. Startup needs local confirmation
-  before further testing. Defer the timer checks.
+- ABI 4 timers now use a build-checked slot 20 post-hook. Live startup,
+  simulation ticks, level callbacks and reload still need local verification.
+  Follow [Milestone 7 checks](PLUGINS.md#milestone-7-checks).
+- Local recovery confirmed with the hook disabled at a809f54. Dota started
+  normally, ds_version showed a809f54858ca, ds_dotnet reported active ABI 4,
+  ds_plugins list showed HelloPlugin and TestPlugin, and ds_hello Light worked.
 - Milestone 6 local checks passed at `05436d8`, build 7052. With `-dedicated`,
   `ds_version`, `ds_dotnet`, `ds_ping`, `ds_hello`, plugin reload, Meta unload/load
   and clean exit with `quit` passed without rejections. On a listen server
@@ -146,7 +147,7 @@ s2sdk dota `8dcbf239`, `public/engine2/ivengineserver2.h` declares
 the retail vtable. In dota2-fix `3055ec5`, the Source 2 provider already
 calls that method during initialization. `MetamodSource::GetCGlobals` in
 `core/metamod.cpp` simply returns the cached pointer. DotaSharp never calls
-the engine getter. The clock sampling path from e00619e is now removed.
+the engine getter. Clock sampling was removed at a809f54 and restored behind the guard below.
 
 ## Startup crash investigation (2026-12-25)
 
@@ -177,8 +178,33 @@ A56F3756D6D40DF8D4A46B805EFE6180D3C718FB3B794022E709EEAE6A55339C.
 - Entry 20 (offset 0xA0) points to 0x23D0330. It consumes DL, R8B and
   R9B and references GameFrame (0x49CB800) with gameinterface.cpp
   (0x49CB810) and line 950. Strong static identification for this binary
-  only. No replacement slot configured or tested. Do not restore the hook
-  based on an assumed fixed offset.
+  only. The hook stayed disabled at a809f54.
+
+## Guarded GameFrame restoration
+
+Rechecked the server hash above and inspected both sides of the x64 call.
+Installed game/bin/win64/engine2.dll loads the same interface pointer
+(RVA 0x695B00) for the slot 19 call at 0xB12E9 and slot 20 calls at
+0xB425F and 0xB4335. The latter two zero-extend three bytes into EDX,
+R8D and R9D with this in RCX. The second uses consecutive offsets 8, 9,
+10. Both call another function without consuming a result. The server
+saves DL at 0x23D0335, reads R8B and R9B at 0x23D0373 and 0x23D0393,
+tests R12B (saved R9B), and ends with call RBX at 0x23D0939 then register
+restores and ret without setting a result. Together with the GameFrame
+label and SDK semantics this supports void(bool, bool, bool). Stripped
+machine code alone cannot prove C++ source types or parameter names.
+
+Use KHook's numeric index overload only. Resolve the module from the vtable
+because the dump contains two server.dll modules. Require server.dll x64,
+TimeDateStamp 0x6B2C2738, SizeOfImage 0x6CFC000 and slot 20 exactly at
+module base + 0x23D0330. A failed check logs one suspension reason and
+leaves ABI 4 loaded. Never fall back to slot 19. Reinspect after updates.
+tests/console/reload.cpp checks the decision at compile time.
+
+Audit of DotaSharp and dota2-fix 3055ec5 found no other calls or hooks via
+the SDK ISource2Server declaration. loader/gamedll.cpp patches Init (slot 3)
+using its own four-method declaration. ISource2ServerConfig hooks use a
+separate interface. The fork was unchanged.
 
 ## Open issues
 - Dedicated mode now rejects slot 0 and accepts only slot -1 with target 0
