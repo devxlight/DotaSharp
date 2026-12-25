@@ -25,6 +25,17 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
+- The [GameFrame reload check](#gameframe-reload) is closed for listen mode.
+  [Milestone 7 verification](PLUGINS.md#milestone-7-checks) on a dedicated
+  server remains open.
+- The user tested `134bdd1ddfe3` on a local listen server with `map dota`,
+  TestPlugin and HelloPlugin. `ds_test_timers` passed before the first reload.
+  All six Meta unload/load cycles passed, three without an armed probe and
+  three with `ds_test_timers unload` armed. After every load, `ds_clock`
+  showed the same `slot_20_target`, `installed=yes`, `registered=1`,
+  `unreadable=0` and `invalid=0`. The timer test printed exactly one PASS
+  after each load. No old probe output appeared. The user noticed no crash,
+  hang or error when `quit` closed the game.
 - Listen server at `44260f2` passed `ds_test_timers`, TestPlugin reload with
   an armed unload probe and a map change with an armed probe. Map change
   delivered one map end and one map start, reset game time and left
@@ -32,14 +43,10 @@ Testing is limited to a local server.
 - Dota pause left tickcount and curtime advancing and timers running.
   Framework timers will continue to follow server simulation time, including
   during pause. A separate pause-aware game-time timer is future work.
-- With the probe armed, `meta unload dotasharp` followed by `meta load`
+- At `44260f2` with the probe armed, `meta unload dotasharp` followed by `meta load`
   reloaded the plugins without a crash or probe failure. Timers failed
   with `Timers suspended. server.dll GameFrame slot 20 target mismatch.`
   and `ds_clock` reported `installed=no registered=0`.
-- Added [guarded KHook reuse](#gameframe-reload) and live slot diagnostics.
-  Repeat the [Meta reload checks](PLUGINS.md#milestone-7-checks) at least
-  three times. In-game verification of this change and dedicated testing
-  remain open.
 - Local f4525c5 after `ds_test_timers` confirmed GameFrame delivery.
   `ds_clock` calls went from 2513 to 3122, simulating_true from 2185
   to 2794 and unreadable from 2185 to 2794. Both snapshots showed
