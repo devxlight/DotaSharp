@@ -25,6 +25,12 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
+- With Dota closed, installed `dotasharp-win64`, HelloPlugin and only
+  TestPlugin from TestPlugins into the game path above from
+  [run 51846782742](https://github.com/devxlight/DotaSharp/actions/runs/51846782742)
+  for `e343a27`. All 14 installed files matched artifact SHA-256 hashes,
+  including `dota.gamedata` (`BC4E1B2885523C2E7B86E18844F2212FDB865AA3658282A40AE743E52801C34F`).
+  ThrowingPlugin was absent. Dota was not launched.
 - Milestone 10 slice 1 is implemented in ABI 6 and awaits game verification.
   `EntityKilled` keeps both raw indices and adds optional copied designer
   names. Use `ds_entities` and `ds_entity <index>` for the
