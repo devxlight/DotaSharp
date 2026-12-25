@@ -28,9 +28,9 @@ internal static unsafe partial class Program
             TestPlugins();
             return;
         }
-        Check(sizeof(Api) == 40 && Init(null) == 1);
+        Check(sizeof(Api) == 48 && sizeof(EntityToken) == 40 && sizeof(EntityRow) == 296 && Init(null) == 1);
         byte* version = stackalloc byte[2] { 118, 51 };
-        Api api = new() { Version = 1, Size = 40, Log = &Log, Console = Bridge, MainThreadId = Framework.GetCurrentThreadId(),
+        Api api = new() { Version = 1, Size = 48, Log = &Log, Console = Bridge, QueryEntities = EntityBridge, MainThreadId = Framework.GetCurrentThreadId(),
                           FrameworkVersion = version, VersionLength = 2 };
         Check(Init(&api) == 1);
         api.Version = 3;
@@ -39,12 +39,20 @@ internal static unsafe partial class Program
         Check(Init(&api) == 1);
         api.Version = 5;
         Check(Init(&api) == 1);
-        api.Version = 7;
-        Check(Init(&api) == 1);
         api.Version = 6;
-        api.Size = 39;
-        Check(Init(&api) == 1);
         api.Size = 40;
+        Check(Init(&api) == 1);
+        api.Size = 48;
+        Check(Init(&api) == 1);
+        api.Version = 8;
+        Check(Init(&api) == 1);
+        api.Version = 7;
+        api.Size = 47;
+        Check(Init(&api) == 1);
+        api.Size = 48;
+        api.QueryEntities = 0;
+        Check(Init(&api) == 1);
+        api.QueryEntities = EntityBridge;
         api.Log = null;
         Check(Init(&api) == 1);
         api.Log = &Log;
@@ -55,15 +63,18 @@ internal static unsafe partial class Program
         Task.Run(() => { var other = copy; Check(Init(&other) == 4); }).GetAwaiter().GetResult();
         Check(Lines.Count == 0);
 
+        DotaSharp.API.EntityRef previous = null;
         for (int i = 0; i < 5; i++)
         {
-            api.Size = (uint)(40 + i);
+            api.Size = (uint)(48 + i);
             Check(Init(&api) == 0 && Init(&api) == 3);
             var services = Bootstrap.Services;
             Check(services.Version == "v3" && services.IsMainThread);
             TestConsole(services.Console);
             TestTimers(services);
             TestEvents(services);
+            Check(!services.Entities.TryRead(previous, out _));
+            previous = TestEntities(services);
             var logger = services.Logger;
             logger.Warning("test");
             Check(Lines[^1] == "[Warning] test");
@@ -90,6 +101,7 @@ internal static unsafe partial class Program
                 Check(string.Concat(Lines).Replace("[Info] ", "") == "pong " + longText);
             }
             Check(Stop() == 0 && Stop() == 3 && Ping(null, 0) == 3);
+            Check(!services.Entities.TryRead(previous, out _) && services.Entities.Enumerate() == null);
             Check(Values.Count == 0 && Bootstrap.Services == null && !services.IsMainThread);
             try { logger.Error("stale"); }
             catch (ObjectDisposedException) { continue; }

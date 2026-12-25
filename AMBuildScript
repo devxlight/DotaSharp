@@ -53,8 +53,8 @@ core = os.path.join(builder.sourcePath, 'src', 'managed', 'DotaSharp.Core')
 api = os.path.join(builder.sourcePath, 'src', 'managed', 'DotaSharp.API')
 managed = builder.AddCommand(
     inputs=[os.path.join(core, name) for name in ['DotaSharp.Core.csproj', 'Bootstrap.cs', 'Framework.cs', 'PluginConsole.cs',
-                                                      'PluginManager.cs', 'PluginContext.cs', 'ServerClock.cs', 'GameEvents.cs']] +
-           [os.path.join(api, name) for name in ['DotaSharp.API.csproj', 'Services.cs', 'Console.cs', 'IPlugin.cs', 'GameEvents.cs']],
+                                                      'PluginManager.cs', 'PluginContext.cs', 'ServerClock.cs', 'GameEvents.cs', 'PluginEntities.cs']] +
+           [os.path.join(api, name) for name in ['DotaSharp.API.csproj', 'Services.cs', 'Console.cs', 'IPlugin.cs', 'GameEvents.cs', 'Entities.cs']],
     argv=['dotnet', 'build', core, '-c', 'Release', '-o', builder.buildPath],
     outputs=['DotaSharp.API.dll', 'DotaSharp.Core.dll', 'DotaSharp.Core.deps.json',
              'DotaSharp.Core.runtimeconfig.json'])

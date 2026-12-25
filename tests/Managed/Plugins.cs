@@ -41,7 +41,7 @@ internal static unsafe partial class Program
             string bad = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "Bad")).FullName, "Bad.dll");
             File.WriteAllText(bad, "invalid");
             byte version = 49;
-            Api api = new() { Version = 6, Size = 40, Log = &Log, Console = Bridge, MainThreadId = Framework.GetCurrentThreadId(),
+            Api api = new() { Version = 7, Size = 48, Log = &Log, Console = Bridge, QueryEntities = EntityBridge, MainThreadId = Framework.GetCurrentThreadId(),
                               FrameworkVersion = &version, VersionLength = 1 };
             Lines.Clear();
             Check(Init(&api) == 0);
@@ -59,6 +59,12 @@ internal static unsafe partial class Program
             CheckDisposed(() => logger.Info("stale"));
             CheckDisposed(() => _ = scope.Version);
             Command("load Beta", "load second");
+            var oldScope = (IFramework)AppContext.GetData("scope");
+            Check(oldScope.Entities.TryCapture(7, out var saved));
+            Command("reload Beta", "unload second", "context collected", "load second");
+            var replacement = (IFramework)AppContext.GetData("scope");
+            Check(!oldScope.Entities.TryRead(saved, out _) && !replacement.Entities.TryRead(saved, out _));
+            Check(replacement.Entities.TryCapture(7, out _));
             for (int i = 0; i < 10; i++)
             {
                 Command("reload Alpha", "unload first", "context collected", "load first");
@@ -85,6 +91,7 @@ internal static unsafe partial class Program
             foreach (string name in new[] { "TestPlugin", "ThrowingPlugin" })
                 Install("testplugins/addons/dotasharp/plugins/" + name, name, name);
             Command("load TestPlugin", "Loaded TestPlugin");
+            TestEntityCommands();
             fixed (byte* key = "ds_test_events\0"u8, arm = "throw\0"u8)
             {
                 byte** args = stackalloc byte*[2] { key, arm };

@@ -59,6 +59,8 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
     IVEngineServer2 *engine = nullptr;
     PluginId pluginId{};
     entities::Participants participants;
+    entities::World world;
+    static int QueryEntities(int first, int count, const entities::Token *expected, entities::Row *out) noexcept;
     static int Deliver(int kind, int fields, int victim, int attacker, const char *ability);
     static bool ValidateEvent(IGameEvent *event);
     bool active = false, inMap = false, ended = false, warned = false, verified = false;
@@ -125,6 +127,7 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
 
     void StartMap(std::string name, const char *source)
     {
+        world.BeginMap();
         mapName = std::move(name);
         mapSource = source;
         events.Activate();
@@ -145,6 +148,7 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
     {
         stats.levelShutdown.fetch_add(1, std::memory_order_relaxed);
         if (GetCurrentThreadId() != plugin_console::mainThread || !active) return;
+        world.EndMap();
         events.Stop();
         ended = true;
         if (inMap) hosting::ServerEvent(hosting::Event::MapEnd);
@@ -165,6 +169,7 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
         }
         if (!active) { ++stats.inactive; return; }
         if (ended) { ++stats.ended; return; }
+        world.Refresh(data.entities, gamedata::ReadMemory);
         if (!simulating) { ++stats.notSimulating; return; }
 
         game_frame::GlobalsSample sample;
@@ -238,7 +243,7 @@ public:
         }
     }
     void PrintEntities() const;
-    void PrintEntity(const CCommand &args) const;
+    void PrintEntity(const CCommand &args);
     void PrintClock();
     void PrintData() const;
     bool Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, bool late) override;
@@ -258,6 +263,7 @@ public:
         }
         active = false;
         if (!hosting::Stop(LogLine)) { active = true; if (!ended) events.Activate(); return false; }
+        world.EndSession();
         // Destroy the callback synchronously while this load's KHook service is alive.
         frame.Detach();
         frameTable = 0;
@@ -292,6 +298,18 @@ static void LogLine(const char *line) noexcept
     META_CONPRINTF("[DotaSharp] %s\n", line);
 }
 
+int DotaSharp::QueryEntities(int first, int count, const entities::Token *expected, entities::Row *out) noexcept
+{
+    auto &plugin = g_DotaSharp;
+    if (GetCurrentThreadId() != plugin_console::mainThread || !plugin.active) return -1;
+    try
+    {
+        return plugin.world.Query(plugin.data.entities, gamedata::ReadMemory,
+                                  first, count, expected, out, GetTickCount64());
+    }
+    catch (...) { return -1; }
+}
+
 int DotaSharp::Deliver(int kind, int fields, int victim, int attacker, const char *ability)
 {
     entities::Snapshot killed, source;
@@ -299,8 +317,9 @@ int DotaSharp::Deliver(int kind, int fields, int victim, int attacker, const cha
     {
         auto &p = g_DotaSharp.participants;
         const auto &layout = g_DotaSharp.data.entities;
-        killed = p.Resolve((fields & 1) != 0, victim, p.victim, layout, gamedata::ReadMemory);
-        source = p.Resolve((fields & 2) != 0, attacker, p.attacker, layout, gamedata::ReadMemory);
+        auto &world = g_DotaSharp.world;
+        killed = p.Resolve((fields & 1) != 0, victim, p.victim, layout, gamedata::ReadMemory, world);
+        source = p.Resolve((fields & 2) != 0, attacker, p.attacker, layout, gamedata::ReadMemory, world);
     }
     return hosting::GameNotification(kind, fields, victim, attacker, ability, killed.ClassName(), source.ClassName());
 }
@@ -319,7 +338,7 @@ void DotaSharp::PrintEntities() const
     }
 }
 
-void DotaSharp::PrintEntity(const CCommand &args) const
+void DotaSharp::PrintEntity(const CCommand &args)
 {
     if (args.ArgC() != 2) return LogLine("Usage: ds_entity <index>");
     const char *arg = args.Arg(1);
@@ -327,7 +346,7 @@ void DotaSharp::PrintEntity(const CCommand &args) const
     int index;
     auto parsed = std::from_chars(arg, end, index);
     if (parsed.ec != std::errc{} || parsed.ptr != end) return LogLine("Usage: ds_entity <index>");
-    auto s = entities::Lookup(data.entities, index, gamedata::ReadMemory);
+    auto s = world.Inspect(data.entities, index, gamedata::ReadMemory);
     if (s.ClassName())
         META_CONPRINTF("[DotaSharp] index=%d handle=0x%08X flags=0x%08X class=%s\n", index, s.handle, s.flags, s.name);
     else
@@ -471,7 +490,8 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
     participants = {};
     stats.Reset();
     PrintVersion();
-    hosting::Start(LogLine, GetVersion(), plugin_console::Call);
+    world.BeginSession();
+    hosting::Start(LogLine, GetVersion(), plugin_console::Call, QueryEntities);
     clock = {};
     inMap = ended = warned = verified = false;
     ismm->AddListener(this, this);

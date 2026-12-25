@@ -1,7 +1,8 @@
 # Milestone 10 — entities and schema
 
-Slice 1 is implemented in ABI 6 and awaits live verification. Later
-slices remain design only. The first slice answers one question during
+Slice 1 passed local listen and dedicated checks on ABI 6. Slice 2 is
+implemented in ABI 7 and awaits live verification. Slices 3 and 4 remain
+design only. The first slice answers one question during
 `entity_killed`. Which designer class, if any, currently occupies each
 reported index? Return a copied answer or an explicit absence. Keep the
 original event and its nullable indices even if every lookup fails.
@@ -154,23 +155,44 @@ and test both mismatch directions.
 
 ## Slice 2 — durable references and enumeration
 
-Only after slice 1, introduce an opaque `EntityRef` containing a session
-generation, map generation and full raw handle. Issue it only for a
-validated occupant. On every operation require the owning plugin scope
-to be active, the same generations and system, and an exact handle match
-after a fresh lookup. Invalidate on shutdown, map transition, system
-replacement and Meta reload. A plugin reload retires the old scope.
-Use nonrepeating session tokens across reloads. Serial wrap can still
-alias a very old handle. Bound lifetime and avoid promising permanent
-identity. Enumerate in bounded main-thread batches, returning copies and
-revalidating before each use. Never walk unchecked linked lists.
+`IFramework.Entities` returns a service for one plugin scope. An opaque
+`EntityRef` contains that scope's identity marker and a copied token.
+Neither holds plugin callbacks or engine pointers. The scope must still
+be active and the caller on the game thread. A replacement plugin cannot
+use a saved reference. A failed revalidation retires the reference.
 
-Test destruction and forced slot reuse with different serials, map and
-plugin reload, and simulated wrap. In game, retain a reference to a
-temporary unit, remove it and create units until the index recurs.
-The old reference must fail even when the class name matches. Compare
-enumeration with an independent entity listing. Slot reuse timing,
-flag transitions and availability during kill delivery remain open.
+The ABI 7 query callback copies a token and a 256-byte UTF-8 name buffer
+per result. The token contains four unsigned 64-bit values (session, map
+generation, slot revision, issue time in milliseconds), the full 32-bit
+handle and four bytes of padding. A capture requires both slice 1 samples
+to agree. A read repeats those checks and compares all token fields.
+
+- The pinned DLL advances a process-local session number on each load.
+  During Meta unload the bridge rejects requests before managed shutdown.
+  A new session can use the live root on late load even without GameFrame.
+- Level shutdown blocks reads before MapEnded. Each map start advances
+  the generation, including a repeated map name and a synthetic late
+  start. Root loss or replacement also advances it. The root address is
+  only compared for identity. Each lookup reads the cells again. Active
+  frames also check the root when the hook is available.
+- A fixed slot table tracks the last accepted full handle and a revision.
+  An observed change, failed lookup or disappearance breaks continuity
+  even if a later occupant has identical bits. The event and diagnostic
+  lookup paths share this tracking. Generation counters fail closed on
+  exhaustion. The token expires after five minutes of Windows uptime
+  (`GetTickCount64`), independent of simulation and never extended by reads.
+  A full unobserved 17-bit wrap within five minutes can still alias.
+  Replacement at an identical system address without an observed gap or
+  level callback is also indistinguishable.
+- Enumeration visits up to 64 consecutive indices in ascending order
+  through the validated chunk layout. Skip failed slots and discard a
+  batch if the root changes. Filtering applies to that page alone. The
+  continuation is an index, so later pages can reflect a different world.
+  Restart at zero on map change. No linked-list traversal or schema calls.
+
+Fake memory and managed tests exercise these boundaries. Follow the
+[live checks](PLUGINS.md#milestone-10-slice-2-checks) to compare an
+independent listing, observe a real reused index and check reloads.
 
 ## Slice 3 — runtime schema and one typed read
 
@@ -271,7 +293,7 @@ client is available, leave replication pending. Multiplayer remains blocked.
 ## Proposed gamedata and failure boundaries
 
 The [shipped entity group](GAMEDATA.md#read-only-entity-group) implements
-the first slice. The table below describes the original design groups.
+the first two slices. The table below describes the original design groups.
 The shipped profile combines lookup and identity geometry in `entity_layout`
 and uses six separate signatures. Schema and network records remain proposals.
 Require a separate schema PE pair only for schema work.

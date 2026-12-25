@@ -36,7 +36,7 @@ HelloPlugin adds `ds_hello "Dota server"`
 and a string convar, `ds_greeting`. See the [console API](docs/PLUGINS.md#console-api)
 for caller restrictions, cleanup and engine limitations.
 
-## Hosting and ABI 4
+## Hosting and ABI 7
 
 The plugin resolves files beside its own DLL. nethost locates the installed
 hostfxr, which selects a compatible runtime using the runtime configuration.
@@ -47,15 +47,17 @@ before replacing framework DLLs.** Plugin DLLs can be replaced live.
 
 ### Managed services
 
-Plugins reference only DotaSharp.API (net10.0). Use matching ABI 4 artifacts
-for [server lifecycle and timers](docs/PLUGINS.md#server-lifecycle-and-timers).
+Plugins reference only DotaSharp.API (net10.0). Use matching ABI 7 artifacts
+for [server lifecycle and timers](docs/PLUGINS.md#server-lifecycle-and-timers)
+and [entity access](docs/PLUGINS.md#entity-references-and-enumeration).
 Core implements
 `IFramework` for one load session. `Version` matches the native version including
 the commit. `IsMainThread` checks the Windows thread that loaded the plugin.
 Both are safe to query from workers while active. `Logger` supplies an
 `ILogger` with synchronous `Info(string)`, `Warning(string)` and `Error(string)`.
 Logging on a worker throws InvalidOperationException. After plugin unload or host shutdown the
-thread check returns false and other service calls throw ObjectDisposedException.
+thread check returns false. Entity operations return false or null. Logger
+calls throw ObjectDisposedException.
 
 ### Native contract
 
@@ -64,13 +66,20 @@ Initialize borrows a table with the following fields in order.
 
 | Offset | Field | Requirement |
 | --- | --- | --- |
-| 0 | ABI version | Exactly 4 |
-| 4 | Byte size | At least 40, trailing fields ignored |
+| 0 | ABI version | Exactly 7 |
+| 4 | Byte size | At least 48, trailing fields ignored |
 | 8 | Log callback | Non-null void function taking a UTF-8 C string |
 | 16 | Framework version pointer | Non-null UTF-8 bytes copied during Initialize |
 | 24 | Version byte count | 1 through 128 |
 | 28 | Main thread ID | Windows thread ID at Metamod load |
 | 32 | Console function pointer | Required for console access |
+| 40 | Entity query function pointer | Required even when entity gamedata is unavailable |
+
+`QueryEntities(first, count, expected, rows)` takes two signed 32-bit
+integers, a nullable pointer to a 40-byte identity token and caller storage
+for `count` rows of 296 bytes each. A non-null token requires count 1.
+The signed result is the number of copies or -1 on failure. See the
+[slice 2 contract](docs/ENTITIES.md#slice-2--durable-references-and-enumeration).
 
 `Console(op, name, help, value, dispatch)` takes an int32, three UTF-8 C
 strings and a Core function pointer. Operations 0 through 4 register a
@@ -102,7 +111,7 @@ arguments, 2 for a managed exception, 3 for invalid lifecycle state and
 and stack trace through the callback. Native callbacks must never throw.
 Only a fresh Initialize can reactivate services after Shutdown.
 
-ABI 4 keeps the 40-byte table and adds the required managed entry point
+The managed entry points include
 `int ServerEvent(int kind, double delta, const char* map)`. It runs on the
 game thread. Kind 0 advances simulation by delta seconds, 1 starts a map
 with a borrowed UTF-8 name and 2 ends the map. Unused arguments are zero.

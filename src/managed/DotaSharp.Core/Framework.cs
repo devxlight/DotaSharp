@@ -13,12 +13,14 @@ internal sealed unsafe class Framework : IFramework, ILogger
     private volatile bool disposed;
 
     internal Framework(uint threadId, string version, delegate* unmanaged<byte*, void> log, nint bridge,
-                       ServerClock clock = null, EventBus bus = null)
+                       nint queryEntities, ServerClock clock = null, EventBus bus = null)
     {
         this.threadId = threadId;
         this.version = version;
         this.log = log;
         this.bridge = bridge;
+        this.queryEntities = queryEntities;
+        Entities = new PluginEntities(this, queryEntities);
         Console = new PluginConsole(this, bridge);
         Bus = bus ?? new EventBus();
         Events = new GameEvents(this);
@@ -63,13 +65,14 @@ internal sealed unsafe class Framework : IFramework, ILogger
         } while (!remaining.IsEmpty);
     }
 
-    private readonly nint bridge;
+    private readonly nint bridge, queryEntities;
+    public IEntities Entities { get; }
     public IPluginConsole Console { get; }
     public IGameEvents Events { get; }
     internal EventBus Bus { get; }
     internal ServerClock Clock { get; }
     public IServer Server { get; }
-    internal Framework CreateScope() => new(threadId, version, log, bridge, Clock, Bus);
+    internal Framework CreateScope() => new(threadId, version, log, bridge, queryEntities, Clock, Bus);
 
     internal void Close()
     {

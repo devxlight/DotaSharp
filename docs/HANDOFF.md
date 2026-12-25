@@ -25,6 +25,18 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
+- Milestone 10 slice 2 is implemented in source on ABI 7. The installed
+  framework remains `e343a27` on ABI 6. No installation or game launch
+  for this step. Both [local server checks](PLUGINS.md#milestone-10-slice-2-checks)
+  are pending. Use a matching framework and TestPlugin for the new
+  `ds_entity_list`, `ds_entity_hold` and `ds_entity_check` commands.
+  The managed API, ABI and plugin tests passed locally. The native
+  fake-memory and hosting tests run on Windows CI.
+  References expire after five minutes, on observed identity loss or
+  replacement, and across map, plugin and Meta lifetimes. An entire
+  unobserved serial wrap within that window can still alias. Each page
+  examines at most 64 indices using the existing gamedata. No schema
+  or write support. See [the design](ENTITIES.md).
 - With Dota closed, installed `dotasharp-win64`, HelloPlugin and only
   TestPlugin from TestPlugins into the game path above from
   [run 51846782742](https://github.com/devxlight/DotaSharp/actions/runs/51846782742)

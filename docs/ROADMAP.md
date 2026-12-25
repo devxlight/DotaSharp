@@ -103,9 +103,11 @@ the shared address resolver. The milestone numbers below remain stable.
     26/26, and `ds_test_timers` passed. The commands may have sampled at
     different moments, but the reason for the 16 versus 26 difference
     is unconfirmed. Kill log lines were not reported.
-    Later slices will resolve field types at runtime, enumerate entities,
-    read a known field and verify a supported write on a test entity. Reject
-    mismatched types and stale handles after destruction, reuse or map change.
+    Slice 2 is implemented on ABI 7. Plugin-owned references and bounded
+    enumeration await [listen and dedicated checks](PLUGINS.md#milestone-10-slice-2-checks),
+    including slot reuse, map change and reload. Later slices will resolve
+    field types at runtime, read a known field and verify a supported
+    write on a test entity. Reject mismatched types and stale handles.
 11. **Player management.** Track connect, authentication, team, hero,
     disconnect and reconnect. Verify targeting, bot handling and messaging.
     Slot reuse must never transfer identity or state to another player.

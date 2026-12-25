@@ -1,11 +1,14 @@
 #pragma once
 
+namespace entities { struct Token; struct Row; }
+
 namespace hosting
 {
     using Log = void (*)(const char *) noexcept;
     using Dispatch = void (*)(const char *, int, int, const char **);
     using Console = const char *(*)(int, const char *, const char *, const char *, Dispatch) noexcept;
-    void Start(Log log, const char *version, Console console = nullptr) noexcept;
+    using Query = int (*)(int, int, const entities::Token *, entities::Row *) noexcept;
+    void Start(Log log, const char *version, Console console = nullptr, Query query = nullptr) noexcept;
     int Ping(const char *text) noexcept;
     int Plugins(const char *text) noexcept;
     enum class Event : int { Tick, MapStart, MapEnd };

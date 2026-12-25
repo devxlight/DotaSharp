@@ -12,6 +12,7 @@ public sealed class TestPlugin : IPlugin
         var console = framework.Console;
         var log = framework.Logger;
         var server = framework.Server;
+        RegisterEntityCommands(console, log, framework.Entities);
         int states = 0, kills = 0, casts = 0, heroKills = 0;
         bool armed = false, thrown = false;
         framework.Events.Subscribe<GameStateChanged>(e =>
@@ -123,6 +124,56 @@ public sealed class TestPlugin : IPlugin
                 log.Info("sv_cheats: PASS engine name refused");
             }
             catch (Exception error) { log.Info($"sv_cheats: FAIL {error.Message}"); }
+        });
+    }
+
+    private static void RegisterEntityCommands(IPluginConsole console, ILogger log, IEntities entities)
+    {
+        EntityRef held = null;
+        console.AddCommand("ds_entity_hold", "Hold the current occupant of one index.", command =>
+        {
+            if (command.ArgCount != 2 || !int.TryParse(command.GetArg(1), out int index))
+            {
+                log.Info("Usage: ds_entity_hold <index>");
+                return;
+            }
+            if (entities.TryCapture(index, out held) && entities.TryRead(held, out var item))
+                log.Info($"held index={index} class={item.DesignerClassName}");
+            else
+            {
+                held = null;
+                log.Info($"cannot hold index={index}");
+            }
+        });
+        console.AddCommand("ds_entity_check", "Revalidate the held reference.", _ =>
+        {
+            if (held == null) log.Info("no held reference");
+            else if (entities.TryRead(held, out var item))
+                log.Info($"valid index={item.Index} class={item.DesignerClassName}");
+            else log.Info("held reference invalid");
+        });
+        console.AddCommand("ds_entity_list", "List one page, optionally matching a designer name.", command =>
+        {
+            int start = 0;
+            string filter = null;
+            if (command.ArgCount == 2 && !int.TryParse(command.GetArg(1), out start))
+                filter = command.GetArg(1);
+            if (command.ArgCount > 3 || (command.ArgCount == 3 && !int.TryParse(command.GetArg(1), out start))
+                || start < 0 || start >= 32767)
+            {
+                log.Info("Usage: ds_entity_list [startIndex] [designerClassName]");
+                return;
+            }
+            if (command.ArgCount == 3) filter = command.GetArg(2);
+            var page = entities.Enumerate(start, filter);
+            if (page == null)
+            {
+                log.Info("entity list unavailable");
+                return;
+            }
+            foreach (var item in page.Items)
+                log.Info($"index={item.Index} class={item.DesignerClassName}");
+            log.Info($"listed={page.Items.Count} next={page.NextIndex?.ToString() ?? "end"}");
         });
     }
 

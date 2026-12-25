@@ -59,7 +59,8 @@ or invalid map records leave timers and event registration independent.
 The eight `entity_` records are selected independently on each Meta load.
 The common file and matching PE profile are still required. Missing,
 duplicate, extra, malformed or mismatched entity records disable only
-participant snapshots and manual lookup. Raw events, timers and late
+participant snapshots, manual lookup, references and enumeration.
+Slice 2 reuses the same layout and adds no profile records. Raw events, timers and late
 map names retain their own validation. Check `ds_entities` for the result.
 
 | Record | Order or check |

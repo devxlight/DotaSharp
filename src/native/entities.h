@@ -2,6 +2,7 @@
 #include "gamedata.h"
 #include <windows.h>
 #include <array>
+#include <cstring>
 #include <iterator>
 
 namespace entities
@@ -56,15 +57,22 @@ bool Field(const Reader &read, Address base, Address offset, T &value)
     return read(base + offset, &value, sizeof(value));
 }
 
-inline Reason Capture(const Layout &e, unsigned index, const Reader &read, Sample &sample)
+inline Reason Root(const Layout &e, const Reader &read, Address &root)
 {
     Address owner, list, table;
-    if (!Field(read, e.consumer, 0, sample.root) || !Field(read, e.owner, 0, owner) ||
+    if (!Field(read, e.consumer, 0, root) || !Field(read, e.owner, 0, owner) ||
         !Field(read, e.list, 0, list)) return Reason::Read;
-    if (!owner || owner != sample.root || owner > UINTPTR_MAX - Layout::listOffset ||
+    if (!owner || owner != root || owner > UINTPTR_MAX - Layout::listOffset ||
         list != owner + Layout::listOffset) return Reason::Root;
     if (!Field(read, owner, 0, table)) return Reason::Read;
-    if (table != e.table) return Reason::Root;
+    return table == e.table ? Reason::Ok : Reason::Root;
+}
+
+inline Reason Capture(const Layout &e, unsigned index, const Reader &read, Sample &sample)
+{
+    auto reason = Root(e, read, sample.root);
+    if (reason != Reason::Ok) { sample.root = 0; return reason; }
+    const Address list = sample.root + Layout::listOffset;
     if (!Field(read, list, sizeof(Address) * (index >> Layout::shift), sample.chunk))
         return Reason::Read;
     if (!sample.chunk) return Reason::Chunk;
@@ -101,7 +109,7 @@ inline Reason CopyName(Address address, const Reader &read, char (&name)[256])
 }
 } // namespace detail
 
-inline Snapshot Lookup(const Layout &e, int index, const Reader &read) noexcept
+inline Snapshot Lookup(const Layout &e, int index, const Reader &read, Address *system = nullptr) noexcept
 {
     if (index < 0 || unsigned(index) >= Layout::mask) return {Reason::Range};
     if (!e.consumer) return {Reason::Disabled};
@@ -110,11 +118,13 @@ inline Snapshot Lookup(const Layout &e, int index, const Reader &read) noexcept
         detail::Sample first, last;
         Snapshot result;
         result.reason = detail::Capture(e, unsigned(index), read, first);
+        if (system) *system = first.root;
         if (result.reason != Reason::Ok) return result;
         result.reason = detail::CopyName(first.name, read, result.name);
         if (result.reason != Reason::Ok) return result;
         // Never retry on a new occupant. Include the entire serial in the comparison.
         auto reason = detail::Capture(e, unsigned(index), read, last);
+        if (system && last.root != first.root) *system = 0;
         if (reason == Reason::Read) return {reason};
         if (reason != Reason::Ok || first != last) return {Reason::Changed};
         result.handle = first.handle;
@@ -124,13 +134,121 @@ inline Snapshot Lookup(const Layout &e, int index, const Reader &read) noexcept
     catch (...) { return {Reason::Read}; }
 }
 
+// ABI 7. Only scalar identity data and copied UTF-8 cross the bridge.
+struct Token
+{
+    std::uint64_t session, map, revision, issued;
+    std::uint32_t handle;
+    bool operator==(const Token &) const = default;
+};
+
+struct Row
+{
+    Token token;
+    char name[256];
+};
+static_assert(sizeof(Token) == 40 && offsetof(Row, name) == 40 && sizeof(Row) == 296);
+
+// One instance in the process-pinned plugin. Never reset the session counter on reload.
+class World
+{
+    struct Slot
+    {
+        std::uint64_t revision = 0;
+        std::uint32_t handle = UINT32_MAX;
+    };
+    std::array<Slot, Layout::mask> slots{};
+    std::uint64_t session = 0, map = 0;
+    Address root = 0;
+    bool loaded = false, active = false;
+
+    void Transition(Address next)
+    {
+        root = next;
+        if (map == UINT64_MAX) active = false;
+        else ++map;
+    }
+
+public:
+    static constexpr int batch = 64;
+    static constexpr std::uint64_t lifetimeMs = 300000;
+
+    void BeginSession()
+    {
+        loaded = active = session != UINT64_MAX;
+        if (loaded) ++session;
+        map = 0;
+        root = 0;
+    }
+    void BeginMap()
+    {
+        active = loaded;
+        Transition(0);
+    }
+    void EndMap() { active = false; root = 0; }
+    void EndSession() { EndMap(); loaded = false; }
+
+    // Sample on frames as well as requests to notice replacement between uses.
+    bool Refresh(const Layout &e, const Reader &read)
+    {
+        if (!active || !e.consumer) return false;
+        Address current{};
+        if (detail::Root(e, read, current) != Reason::Ok) current = 0;
+        if (current != root) Transition(current);
+        return active && root;
+    }
+
+    Snapshot Inspect(const Layout &e, int index, const Reader &read)
+    {
+        Address current{};
+        auto result = Lookup(e, index, read, &current);
+        if (!active || result.reason == Reason::Range) return result;
+        // A failed root check breaks map continuity. A bad slot only retires that slot.
+        if (root != current) Transition(current);
+        auto &slot = slots[index];
+        auto handle = result.ClassName() ? result.handle : UINT32_MAX;
+        if (slot.handle != handle)
+        {
+            slot.handle = handle;
+            if (slot.revision != UINT64_MAX) ++slot.revision;
+        }
+        return result;
+    }
+
+    // Scan at most count indices, even when every slot is empty. A negative
+    // result discards the entire page. A check never renews its issue time.
+    int Query(const Layout &e, const Reader &read, int first, int count,
+              const Token *expected, Row *out, std::uint64_t now)
+    {
+        if (!out || first < 0 || count < 1 || count > batch ||
+            first > int(Layout::mask) - count || !Refresh(e, read)) return -1;
+        if (expected && (count != 1 || expected->session != session || expected->map != map ||
+            now < expected->issued || now - expected->issued >= lifetimeMs)) return -1;
+        const auto generation = map;
+        int used = 0;
+        for (int i = first; i < first + count; ++i)
+        {
+            auto result = Inspect(e, i, read);
+            if (!active || map != generation) return -1;
+            if (!result.ClassName() || slots[i].revision == UINT64_MAX) continue;
+            Token token{session, map, slots[i].revision, expected ? expected->issued : now, result.handle};
+            if (expected && *expected != token) return -1;
+            out[used].token = token;
+            std::memcpy(out[used].name, result.name, sizeof(result.name));
+            ++used;
+        }
+        return used;
+    }
+};
+
 struct Participants
 {
     Counts victim, attacker;
 
-    static Snapshot Resolve(bool present, int index, Counts &counts, const Layout &layout, const Reader &read)
+    static Snapshot Resolve(bool present, int index, Counts &counts, const Layout &layout,
+                            const Reader &read, World &world)
     {
-        auto result = present ? Lookup(layout, index, read) : Snapshot{};
+        auto result = present ? world.Inspect(layout, index, read) : Snapshot{};
         counts.Record(result.reason);
         return result;
     }

@@ -24,19 +24,23 @@ static const char *ConsoleCall(int op, const char *, const char *, const char *,
     return op == 6 ? "Hello" : "";
 }
 
+static int Query(int, int, const entities::Token *, entities::Row *) noexcept { return -1; }
+
 int main()
 {
+    hosting::Start(Log, "test", ConsoleCall);
+    if (!strstr(hosting::Status(), "ABI mismatch") || registrations) return 15;
     char large[8192];
     memset(large, 'x', sizeof(large));
     large[sizeof(large) - 1] = 0;
     for (int i = 1; i <= 3; ++i)
     {
-        hosting::Start(Log, "test", ConsoleCall);
+        hosting::Start(Log, "test", ConsoleCall, Query);
         if (registrations != 2 || !dispatch) return 11;
         const char *args[]{"ds_hello", "Dota server"};
         dispatch(args[0], -1, 2, args);
         if (!strstr(last, "Hello, Dota server!")) return 12;
-        if (messages != i || !strstr(hosting::Status(), "ABI 6"))
+        if (messages != i || !strstr(hosting::Status(), "ABI 7"))
             return 1;
         if (hosting::GameNotification(1, 3, 0, 7, nullptr, "worldspawn", "npc_dota_hero_axe")) return 14;
         if (hosting::ServerEvent(hosting::Event::MapStart, 0, "dota") ||

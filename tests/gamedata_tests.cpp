@@ -5,6 +5,7 @@
 #include <fstream>
 #include <sstream>
 #include <cassert>
+#include <climits>
 #include <cstring>
 #include <initializer_list>
 #include <iostream>
@@ -168,9 +169,99 @@ void TestParticipants()
         memory[cell] ^= 1;
     }
     mutate = 0;
+    static entities::World world;
+    entities::Row rows[entities::World::batch]{};
+    std::uint64_t now = 100;
+    auto query = [&](int start, int count, const entities::Token *expected = nullptr) {
+        return world.Query(layout, read, start, count, expected, rows, now);
+    };
+    auto capture = [&] {
+        assert(query(7, 1) == 1);
+        return rows[0].token;
+    };
+    auto valid = [&](const entities::Token &token) { return query(7, 1, &token) == 1; };
+    assert(query(7, 1) < 0);
+    world.BeginSession();
+    assert(world.Query({}, read, 7, 1, nullptr, rows, now) < 0);
+    assert(query(-1, 1) < 0 && query(32767, 1) < 0 && query(32766, 2) < 0);
+    assert(query(0, 0) < 0 && query(0, 65) < 0 && query(0, INT_MAX) < 0);
+    assert(query(0, 64) == 1 && rows[0].token.handle == 0x40000007);
+    assert(query(64, 64) == 0 && query(1024, 64) == 0);
+    memory[text] = 'X';
+    assert(!std::strcmp(rows[0].name, hero));
+    memory[text] = 'n';
+    auto held = capture();
+    assert(valid(held) && query(7, 2, &held) < 0);
+    put(identity, Address{0});
+    assert(!valid(held));
+    setup(7);
+    assert(!valid(held)); // Observed removal, even with an identical raw handle.
+    held = capture();
+    put(identity + 16, 0x40008007u);
+    assert(!valid(held)); // Same index, name and instance, different serial.
+    put(identity + 16, 0xffff8007u);
+    held = capture();
+    put(identity + 16, 7u); // 17-bit serial rolled over to zero.
+    assert(query(0, 64) == 1 && !valid(held));
+    put(identity + 16, held.handle);
+    assert(!valid(held)); // A wrapped value observed again has a new revision.
+    held = capture();
+    now += entities::World::lifetimeMs - 1;
+    assert(valid(held));
+    ++now;
+    assert(!valid(held)); // Same bits after an unobserved interval. Reads never extend lifetime.
+    held = capture();
+    unreadable = text;
+    assert(!valid(held));
+    unreadable = 0;
+    assert(!valid(held));
+    held = capture();
+    mutate = identity + 18;
+    assert(!valid(held));
+    memory[mutate] ^= 1;
+    mutate = 0;
+    assert(!valid(held));
+    held = capture();
+    // Replace both system cells and the published list, preserving the chunk.
+    auto replace = [&](Address system) {
+        put(layout.consumer, system);
+        put(layout.owner, system);
+        put(layout.list, system + 16);
+        put(system, layout.table);
+        put(system + 16, chunk);
+    };
+    replace(0x800);
+    assert(world.Refresh(layout, read));
+    replace(root);
+    assert(!valid(held));
+    held = capture();
+    mutate = layout.owner;
+    assert(query(0, 64) < 0);
+    memory[mutate] ^= 1;
+    mutate = 0;
+    assert(!valid(held));
+    held = capture();
+    world.EndMap();
+    assert(query(7, 1) < 0);
+    world.BeginMap();
+    assert(!valid(held));
+    held = capture();
+    world.BeginMap();
+    assert(!valid(held));
+    world.EndSession();
+    world.BeginSession();
+    held = capture();
+    world.EndSession();
+    assert(query(7, 1) < 0);
+    world.BeginSession();
+    auto fresh = capture();
+    assert(held.map == fresh.map && held.session != fresh.session && !valid(held) && valid(fresh));
+    setup(32766);
+    assert(query(32766, 1) == 1 && rows[0].token.handle == (0x40000000u | 32766));
+    setup(7);
     entities::Participants p;
-    auto victim = p.Resolve(true, 7, p.victim, layout, read);
-    auto attacker = p.Resolve(false, 0, p.attacker, layout, read);
+    auto victim = p.Resolve(true, 7, p.victim, layout, read, world);
+    auto attacker = p.Resolve(false, 0, p.attacker, layout, read, world);
     assert(victim.ClassName() && !attacker.ClassName());
     assert(p.victim.values[0] == 1 && p.victim.values[1] == 0 && p.attacker.values[1] == 1);
     p.victim.values[0] = UINT64_MAX;

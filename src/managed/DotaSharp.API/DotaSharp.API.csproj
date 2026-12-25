@@ -3,4 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <DebugType>embedded</DebugType>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DotaSharp.Core" />
+  </ItemGroup>
 </Project>

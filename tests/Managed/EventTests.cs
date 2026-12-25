@@ -10,7 +10,7 @@ internal static unsafe partial class Program
     private static int SendEvent(int kind, int fields, int victim, int attacker, byte* ability) =>
         Notify(kind, fields, victim, attacker, ability, null, null);
 
-    // Stand in for the native side of ABI 6. Exercise the real unmanaged entry point.
+    // Stand in for the native side. Exercise the real unmanaged entry point.
     private sealed class FakeManager
     {
         public int Fire(EntityKilled e) =>
