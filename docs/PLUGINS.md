@@ -93,7 +93,7 @@ Names match `[A-Za-z_][A-Za-z0-9_]{0,62}` and are case insensitive. Use a
 plugin prefix. Duplicate names across commands and variables throw
 InvalidOperationException. Invalid names throw ArgumentException.
 
-Plugin commands and `ds_version`, `ds_ping`, `ds_dotnet`, `ds_clock` and `ds_plugins`
+Plugin commands and `ds_version`, `ds_ping`, `ds_dotnet`, `ds_clock`, `ds_gamedata` and `ds_plugins`
 share one caller check. DotaSharp parses the Windows process arguments at
 load and matches a whole `-dedicated` token case-insensitively. This avoids
 matching text inside paths or longer options. Parsing failure stops loading.
@@ -153,9 +153,10 @@ consecutive ticks still count. There is no wall-time catch-up. Missing,
 invalid or discontinuous samples require a fresh consecutive pair before
 time advances.
 
-Timers require the inspected Windows x64 engine and server builds. Before
+Timers require [dota.gamedata](GAMEDATA.md) beside dotasharp.dll. Before
 installing the GameFrame post-hook, DotaSharp checks the PE timestamp and
-image size of both engine2.dll and server.dll. The initial slot 20 target
+image size of both engine2.dll and server.dll. Each required signature must
+match exactly once in the named code section. The initial vtable target
 must be the inspected function. On reload, DotaSharp also accepts the exact
 KHook trampoline recorded for that vtable if KHook confirms the same original.
 If verification fails, startup logs one `Timers suspended.` message with
@@ -164,6 +165,10 @@ and next-frame callbacks cannot advance. Record that line and the game
 build, then defer timer checks until the binary has been reviewed.
 
 ### Milestone 7 checks
+
+Use `ds_gamedata` to check the resolved address and status of each entry.
+The frame_slot address identifies the vtable cell. The GameFrame and
+frame_rva addresses should agree. Field addresses require a live sample.
 
 Run `ds_clock` twice several seconds apart while the match is running.
 It reads globals without advancing the clock. `source` names the pointer
@@ -219,7 +224,7 @@ game can verify the live engine and Metamod behavior. On a local listen server
 with HelloPlugin and `map dota`, repeat this cycle at least three times.
 
 1. Run `meta unload dotasharp`. Check for plugin shutdown and collection.
-   Verify `ds_version`, `ds_ping hello`, `ds_dotnet`, `ds_clock`, `ds_plugins list` and
+   Verify `ds_version`, `ds_ping hello`, `ds_dotnet`, `ds_clock`, `ds_gamedata`, `ds_plugins list` and
    `ds_hello Light` produce no DotaSharp output while unloaded.
 2. Run `meta load addons/dotasharp/bin/win64/dotasharp`. Check for one
    HelloPlugin load and no console name collision.

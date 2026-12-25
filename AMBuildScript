@@ -41,6 +41,7 @@ binary.sources += [
     os.path.join(sdk['path'], 'public', 'tier0', 'memoverride.cpp'),
     os.path.join(sdk['path'], 'tier0_perproject', 'convar.cpp'),
     'src/native/plugin.cpp',
+    'src/native/gamedata.cpp',
     'src/native/hosting.cpp',
 ]
 helpers.configureCxx(builder, binary, sdk)

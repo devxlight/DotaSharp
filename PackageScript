@@ -4,6 +4,8 @@ builder.SetBuildFolder('package')
 builder.AddFolder('addons/dotasharp/bin/win64')
 builder.AddFolder('addons/metamod')
 builder.AddCopy(dll, 'addons/dotasharp/bin/win64/dotasharp.dll')
+builder.AddCopy(os.path.join(builder.sourcePath, 'gamedata', 'dota.gamedata'),
+                'addons/dotasharp/bin/win64/dota.gamedata')
 builder.AddCopy(nethost, 'addons/dotasharp/bin/win64/nethost.dll')
 for output in managed:
     builder.AddCopy(output, 'addons/dotasharp/bin/win64/' + os.path.basename(output.path))

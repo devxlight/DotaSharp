@@ -21,6 +21,7 @@ the addons directories.
 ```text
 addons/metamod/dotasharp.vdf
 addons/dotasharp/bin/win64/dotasharp.dll
+addons/dotasharp/bin/win64/dota.gamedata
 addons/dotasharp/bin/win64/nethost.dll
 addons/dotasharp/bin/win64/DotaSharp.API.dll
 addons/dotasharp/bin/win64/DotaSharp.Core.dll
@@ -114,10 +115,12 @@ tests. CI also runs a native host against a copy of the packaged binaries.
 1. Launch with `-insecure`, start a local server and check `meta list`.
 2. Expect the native commit banner and one managed line reporting .NET 10.x.
    Check `ds_version` against the workflow commit and `ds_dotnet` for active status.
+   Use `ds_gamedata` to inspect [game data](docs/GAMEDATA.md) resolution
+   and `ds_clock` to check simulation progress.
 3. Try `ds_ping`, `ds_ping hello world`, non-ASCII text and a long argument.
    Expect one pong response per call, possibly split across lines. The game
    console may limit input before it reaches DotaSharp.
-4. Run `meta unload dotasharp`. All four commands should disappear. Run
+4. Run `meta unload dotasharp`. All built-in commands should disappear. Run
    `meta load addons/dotasharp/bin/win64/dotasharp` and repeat steps 2 and 3.
 5. With the game stopped, temporarily rename the runtimeconfig file. Relaunch
    and check that `ds_dotnet` reports the missing file and `ds_version` works.

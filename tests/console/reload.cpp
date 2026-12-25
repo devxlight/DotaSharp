@@ -2,21 +2,11 @@
 #include "clock_diagnostics.h"
 #include "simulation.h"
 #include "game_frame.h"
-#include <type_traits>
 
 namespace
 {
-constexpr std::uintptr_t image = 0x7FF88ED10000;
-constexpr auto entry = image + 0x23D0330;
-static_assert(game_frame::Slot == 20);
-constexpr game_frame::Build engine{0x6B25CA1E, 0x972000}, server{0x6B2C2738, 0x6CFC000};
-static_assert(!game_frame::Mismatch(engine, server, image, entry));
-static_assert(game_frame::Mismatch({0x6B25CA1F, engine.size}, server, image, entry) != nullptr);
-static_assert(game_frame::Mismatch({engine.stamp, 0x973000}, server, image, entry) != nullptr);
-static_assert(game_frame::Mismatch(engine, {0x6B2C2739, server.size}, image, entry) != nullptr);
-static_assert(game_frame::Mismatch(engine, {server.stamp, 0x6CFD000}, image, entry) != nullptr);
-static_assert(game_frame::Mismatch(engine, server, image, image + 0x23D0240) != nullptr);
-static_assert(game_frame::Mismatch(engine, server, image, 0) != nullptr);
+constexpr std::uintptr_t image = 0x10000000, entry = image + 0x110;
+constexpr gamedata::Timers server{2, entry, image + 0x300, image + 0x340, 12, 4, 16};
 
 // Model KHook's persistent slot and per-load callback as separate lifetimes.
 struct TestHook
@@ -29,22 +19,22 @@ struct TestHook
         if (valid) callback = &calls;
     }
     ~TestHook() { callback = nullptr; }
-    bool RegisteredAt(std::uintptr_t) const { return valid; }
+    bool RegisteredAt(std::uintptr_t, std::uint32_t) const { return valid; }
 };
 
 void TestFrameReload()
 {
-    constexpr std::uintptr_t table = image + 0x49BE910, trampoline = 0x12340000;
+    constexpr std::uintptr_t table = image + 0x200, trampoline = 0x12340000;
     std::uintptr_t target = trampoline, original = entry;
     std::uintptr_t afterAdd = trampoline, afterOriginal = entry;
     int *callback = nullptr;
     int calls[4]{}, installs = 0, cycle = 0;
     bool valid = true;
     game_frame::Registration<TestHook> frame;
-    auto attach = [&](std::uintptr_t vtable, game_frame::Build build) {
-        return frame.Attach(engine, build, image, vtable,
-            [&](std::uintptr_t) { return target; },
-            [&](std::uintptr_t) { return original; },
+    auto attach = [&](std::uintptr_t vtable, gamedata::Timers data) {
+        return frame.Attach(data, vtable,
+            [&](std::uintptr_t, std::uint32_t) { return target; },
+            [&](std::uintptr_t, std::uint32_t) { return original; },
             [&](auto &hook) {
                 ++installs;
                 hook.emplace(callback, calls[cycle], valid);
@@ -60,7 +50,7 @@ void TestFrameReload()
     for (cycle = 0; cycle < 3; ++cycle)
     {
         assert(!attach(table, server));
-        assert(frame.Registered() && frame.Matches(table, target, entry));
+        assert(frame.Registered() && frame.Matches(table, server.slot, target, entry));
         assert(attach(table, server) && installs == cycle + 1);
         tick();
         frame.Detach();
@@ -69,11 +59,13 @@ void TestFrameReload()
         assert(calls[cycle] == 1);
     }
     assert(attach(table + 8, server));
-    assert(attach(table, {server.stamp + 1, server.size}));
+    assert(attach(table, {server.slot + 1, entry}));
+    assert(attach(table, {server.slot, entry + 1}));
+    assert(attach(table, {}));
     target = trampoline + 8;
     assert(attach(table, server));
     target = trampoline;
-    original = image + 0x23D0240;
+    original = entry + 8;
     assert(attach(table, server) && installs == 3);
 
     // Roll back registration failures and changes during Add.
@@ -101,35 +93,33 @@ void TestGlobals()
     bool slotReadable = false;
     int slotReads = 0, sampleReads = 0;
     game_frame::GlobalsSample sample;
-    auto read = [&](std::uintptr_t source, auto &out) {
-        if constexpr (std::is_same_v<decltype(out), std::uintptr_t &>)
+    auto read = [&](std::uintptr_t source, void *out, std::size_t length) {
+        if (source == server.globals)
         {
             ++slotReads;
-            assert(source == image + 0x597A6C0);
-            out = pointer;
+            assert(length == sizeof(pointer));
+            std::memcpy(out, &pointer, length);
             return slotReadable;
         }
-        else
-        {
-            ++sampleReads;
-            assert(source == pointer);
-            if (source != 0x10000 && source != 0x20000) return false;
-            const int tick = source == 0x10000 ? 10 : 11;
-            const float interval = 0.05f, time = tick * interval;
-            std::byte bytes[0x58]{};
-            std::memcpy(bytes + 0x30, &time, sizeof(time));
-            std::memcpy(bytes + 0x44, &tick, sizeof(tick));
-            std::memcpy(bytes + 0x54, &interval, sizeof(interval));
-            std::memcpy(&out, bytes, sizeof(bytes));
-            return true;
-        }
+        ++sampleReads;
+        assert(source == pointer);
+        if (source != 0x10000 && source != 0x20000) return false;
+        const int tick = source == 0x10000 ? 10 : 11;
+        const float interval = 0.05f, time = tick * interval;
+        std::byte bytes[20]{};
+        assert(length == sizeof(bytes));
+        std::memcpy(bytes + 12, &time, sizeof(time));
+        std::memcpy(bytes + 4, &tick, sizeof(tick));
+        std::memcpy(bytes + 16, &interval, sizeof(interval));
+        std::memcpy(out, bytes, length);
+        return true;
     };
-    assert(!game_frame::ReadGlobals(0, read, address, sample) && slotReads == 0);
-    auto capture = [&] { return game_frame::ReadGlobals(image, read, address, sample); };
+    assert(!game_frame::ReadGlobals({}, read, address, sample) && slotReads == 0);
+    auto capture = [&] { return game_frame::ReadGlobals(server, read, address, sample); };
     assert(!capture() && !address);
     slotReadable = true;
     assert(!capture() && address == 0);
-    pointer = image + 0x597A2E0;
+    pointer = server.placeholder;
     assert(!capture() && address == pointer && sampleReads == 0);
     pointer = 0x10000;
     assert(capture() && address == pointer && sample.tickcount == 10);
@@ -198,7 +188,7 @@ int main()
     Builtin commands[] = {
         {"ds_dotnet", "", BuiltinCommand}, {"ds_ping", "", BuiltinCommand},
         {"ds_plugins", "", BuiltinCommand}, {"ds_version", "", BuiltinCommand},
-        {"ds_clock", "", BuiltinCommand}
+        {"ds_clock", "", BuiltinCommand}, {"ds_gamedata", "", BuiltinCommand}
     };
     constexpr int builtinCount = sizeof(commands) / sizeof(commands[0]);
     const wchar_t *args[] = {L"-dedicated", L"folder -dedicated", L"-dedicatedX", L"-DEDICATED"};

@@ -1,0 +1,397 @@
+#define NOMINMAX
+#include <windows.h>
+#include "gamedata.h"
+#include <algorithm>
+#include <charconv>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <span>
+#include <sstream>
+#include <vector>
+
+namespace gamedata
+{
+bool ReadMemory(Address address, void *out, std::size_t bytes)
+{
+    SIZE_T copied = 0;
+    return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void *>(address),
+                             out, bytes, &copied) && copied == bytes;
+}
+
+bool Inspect(Address base, const Reader &read, Module &module)
+{
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS64 nt{};
+    if (!base || !read(base, &dos, sizeof(dos)) || dos.e_magic != IMAGE_DOS_SIGNATURE ||
+        dos.e_lfanew < static_cast<LONG>(sizeof(dos)) || dos.e_lfanew > 1024 * 1024 ||
+        !read(base + dos.e_lfanew, &nt, sizeof(nt)) || nt.Signature != IMAGE_NT_SIGNATURE ||
+        nt.FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64 ||
+        nt.FileHeader.SizeOfOptionalHeader != sizeof(IMAGE_OPTIONAL_HEADER64) ||
+        nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC)
+        return false;
+
+    const auto count = nt.FileHeader.NumberOfSections;
+    const auto headers = nt.OptionalHeader.SizeOfHeaders;
+    const auto start = dos.e_lfanew + sizeof(nt);
+    Module image{base, nt.FileHeader.TimeDateStamp, nt.OptionalHeader.SizeOfImage};
+    if (!count || count > 96 || start + count * sizeof(IMAGE_SECTION_HEADER) > headers ||
+        headers >= image.size || base + image.size < base) return false;
+
+    Address end = headers;
+    for (unsigned i = 0; i < count; ++i)
+    {
+        IMAGE_SECTION_HEADER s{};
+        if (!read(base + start + i * sizeof(s), &s, sizeof(s))) return false;
+        Section range{s.VirtualAddress, s.Misc.VirtualSize};
+        if (range.rva < end || !range.size || range.rva >= image.size ||
+            range.size > image.size - range.rva) return false;
+        end = Address(range.rva) + range.size;
+        const auto flags = s.Characteristics;
+        const bool readable = (flags & IMAGE_SCN_MEM_READ) != 0;
+        const bool executable = (flags & IMAGE_SCN_MEM_EXECUTE) != 0;
+        const bool writable = (flags & IMAGE_SCN_MEM_WRITE) != 0;
+        char name[9]{};
+        std::memcpy(name, s.Name, sizeof(s.Name));
+        if (std::strcmp(name, ".text") == 0)
+        {
+            if (image.code.size || !readable || !executable || !(flags & IMAGE_SCN_CNT_CODE))
+                return false;
+            image.code = range;
+        }
+        else if (std::strcmp(name, ".data") == 0 && readable && writable && !executable)
+        {
+            if (image.data.size) return false;
+            image.data = range;
+        }
+        else if (std::strcmp(name, ".rdata") == 0 && readable && !writable && !executable)
+        {
+            if (image.constants.size) return false;
+            image.constants = range;
+        }
+    }
+    if (!image.code.size) return false;
+    module = image;
+    return true;
+}
+
+namespace
+{
+constexpr std::size_t MaxFile = 64 * 1024;
+using Words = std::vector<std::string>;
+using Records = std::map<std::string, Words>;
+constexpr const char *numbers[] = {"frame_slot", "frame_rva", "globals_rva", "default_rva",
+                                   "curtime", "tickcount", "interval"};
+constexpr const char *signatures[] = {"GameFrame", "GlobalsAccess", "SetGlobals"};
+
+Result Pending(const char *error = "")
+{
+    Result result;
+    result.error = error;
+    for (auto name : numbers) result.entries.try_emplace(name);
+    for (auto name : signatures) result.entries.try_emplace(name);
+    return result;
+}
+
+bool Hex(std::string_view word, std::uint32_t &out, bool byte = false)
+{
+    if (!byte)
+    {
+        if (!word.starts_with("0x")) return false;
+        word.remove_prefix(2);
+    }
+    if (word.empty() || word.size() > 8 || (byte && word.size() != 2)) return false;
+    auto end = word.data() + word.size();
+    auto result = std::from_chars(word.data(), end, out, 16);
+    return result.ec == std::errc{} && result.ptr == end;
+}
+
+bool Identifier(const std::string &name)
+{
+    return !name.empty() && name.size() <= 48 &&
+           name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == std::string::npos;
+}
+
+// Only the selected profile contributes entries. A duplicate key never overrides.
+std::string Select(std::string_view text, const Module &engine, const Module &server,
+                   Records &records, Result &out)
+{
+    if (text.empty() || text.size() > MaxFile) return "empty or oversized game data";
+    for (unsigned char c : text)
+        if ((c < 32 && c != '\t' && c != '\n' && c != '\r') || c > 126) return "non-ASCII game data";
+
+    std::istringstream input{std::string(text)};
+    bool version = false, profile = false, active = false, matched = false;
+    for (std::string line; std::getline(input, line);)
+    {
+        std::istringstream row(line);
+        Words w;
+        for (std::string token; row >> token;) w.push_back(token);
+        if (w.empty() || w.front()[0] == '#') continue;
+        if (!version)
+        {
+            if (w != Words{"dotasharp", "1"}) return "invalid game data version";
+            version = true;
+            continue;
+        }
+        if (w[0] == "build")
+        {
+            std::uint32_t et, es, st, ss;
+            if (w.size() != 8 || !Identifier(w[1]) || w[2] != "engine2.dll" || w[5] != "server.dll" ||
+                !Hex(w[3], et) || !Hex(w[4], es) || !Hex(w[6], st) || !Hex(w[7], ss))
+                return "malformed game data build key";
+            profile = true;
+            active = w[1] == "win64" && et == engine.stamp && es == engine.size &&
+                     st == server.stamp && ss == server.size;
+            if (active && matched) return "ambiguous game data build key";
+            matched |= active;
+            continue;
+        }
+        if (!profile) return "entry outside game data profile";
+        if (!active) continue;
+        const bool signature = w[0] == "signature";
+        if (signature && w.size() < 2) return "unnamed signature";
+        const std::string name = w[signature ? 1 : 0];
+        if (!Identifier(name)) return "invalid game data entry name";
+        if (!signature && std::find(std::begin(numbers), std::end(numbers), name) == std::end(numbers))
+            return "unknown game data entry " + name;
+        if (signature && std::find(std::begin(numbers), std::end(numbers), name) != std::end(numbers))
+            return "reserved signature name " + name;
+        if (records.size() >= 40) return "too many game data entries";
+        auto &entry = out.entries[name];
+        entry.independent = signature &&
+            std::find(std::begin(signatures), std::end(signatures), name) == std::end(signatures);
+        if (!records.emplace(name, std::move(w)).second) entry.error = "duplicate entry";
+    }
+    if (!matched) return "no matching win64 engine2.dll/server.dll build";
+    return {};
+}
+
+struct Code
+{
+    const Module &module;
+    std::vector<unsigned char> bytes;
+    bool attempted = false;
+
+    bool Fetch(const Reader &read)
+    {
+        if (!attempted)
+        {
+            attempted = true;
+            const auto &s = module.code;
+            if (!s.size || s.size > 256 * 1024 * 1024) return false;
+            bytes.resize(s.size);
+            if (!read(module.base + s.rva, bytes.data(), bytes.size())) bytes.clear();
+        }
+        return !bytes.empty();
+    }
+};
+
+void Scan(const Words &words, Code &code, const Reader &read, Entry &entry)
+{
+    if (words.size() <= 3 || words.size() > 3 + 128)
+    {
+        entry.error = "invalid signature length";
+        return;
+    }
+    std::vector<int> pattern;
+    std::size_t anchor = 0;
+    for (std::size_t i = 3; i < words.size(); ++i)
+    {
+        if (words[i] == "??") pattern.push_back(-1);
+        else
+        {
+            std::uint32_t byte;
+            if (!Hex(words[i], byte, true))
+            {
+                entry.error = "malformed signature byte";
+                return;
+            }
+            anchor = pattern.size();
+            pattern.push_back(static_cast<int>(byte));
+        }
+    }
+    if (pattern[anchor] < 0) { entry.error = "all-wildcard signature"; return; }
+    if (!code.Fetch(read)) { entry.error = "unreadable code section"; return; }
+
+    const auto &bytes = code.bytes;
+    for (std::size_t i = 0; i + pattern.size() <= bytes.size(); ++i)
+    {
+        if (bytes[i + anchor] != pattern[anchor]) continue;
+        std::size_t j = 0;
+        while (j < pattern.size() && (pattern[j] < 0 || bytes[i + j] == pattern[j])) ++j;
+        if (j != pattern.size()) continue;
+        if (entry.address)
+        {
+            entry.error = "ambiguous signature";
+            entry.address = 0;
+            return;
+        }
+        entry.address = code.module.base + code.module.code.rva + i;
+    }
+    if (!entry.address) entry.error = "signature not found";
+}
+
+// The two pointer operands are signed disp32 values ending the instruction.
+// The three field operands are nonnegative disp8 values in the same snapshot.
+void CheckOperand(const std::string &name, const Words &record, const Records &records,
+                  const Code &code, Result &out)
+{
+    auto &entry = out.entries.at(name);
+    const auto &module = code.module;
+    const bool pointer = name == "globals_rva" || name == "default_rva";
+    const auto *source = name == "default_rva" ? "SetGlobals" : "GlobalsAccess";
+    const auto &signature = out.entries.at(source);
+    if (!signature.address || !signature.error.empty())
+    {
+        entry.error = std::string("requires ") + source;
+        return;
+    }
+    const auto &words = records.at(source);
+    std::uint32_t operand;
+    const unsigned width = pointer ? 4 : 1;
+    if (!Hex(record[2], operand) || operand > words.size() || 3 + operand + width > words.size())
+    {
+        entry.error = "operand outside signature";
+        return;
+    }
+    for (unsigned i = 0; i < width; ++i)
+        if (words[3 + operand + i] != "??") { entry.error = "expected wildcard operand"; return; }
+
+    const auto rva = signature.address - module.base + operand;
+    const auto *bytes = code.bytes.data() + (rva - module.code.rva);
+    if (pointer)
+    {
+        std::int32_t displacement;
+        std::memcpy(&displacement, bytes, sizeof(displacement));
+        if (entry.value % sizeof(Address) || !module.data.Contains(entry.value, sizeof(Address)))
+            entry.error = "unaligned or outside writable server data";
+        else if (static_cast<std::int64_t>(rva) + 4 + displacement != entry.value)
+            entry.error = "RIP-relative address mismatch";
+        else entry.address = module.base + entry.value;
+    }
+    else
+    {
+        entry.field = true;
+        if (entry.value > 127 || entry.value % 4) entry.error = "invalid field offset";
+        else if (*bytes != entry.value) entry.error = "field displacement mismatch";
+    }
+}
+} // namespace
+
+Result Resolve(std::string_view text, const Module &engine, const Module &server,
+               Address table, const Reader &read)
+{
+    Result out = Pending();
+    Records records;
+    out.error = Select(text, engine, server, records, out);
+    if (!out.error.empty()) return out;
+
+    Code engineCode{engine}, serverCode{server};
+    for (auto &[name, entry] : out.entries)
+    {
+        if (!entry.error.empty()) continue;
+        auto found = records.find(name);
+        if (found == records.end()) { entry.error = "missing entry"; continue; }
+        const auto &w = found->second;
+        if (w[0] == "signature")
+        {
+            if (w.size() < 3) entry.error = "missing signature module";
+            else if (w[2] == "server.dll") Scan(w, serverCode, read, entry);
+            else if (w[2] == "engine2.dll" && entry.independent) Scan(w, engineCode, read, entry);
+            else entry.error = "invalid signature module";
+        }
+        else if (w.size() != (name == "frame_slot" || name == "frame_rva" ? 2 : 3) ||
+                 !Hex(w[1], entry.value))
+            entry.error = "malformed numeric record";
+    }
+
+    auto &entries = out.entries;
+    auto &slot = entries.at("frame_slot");
+    if (slot.error.empty())
+    {
+        const auto bytes = (Address(slot.value) + 1) * sizeof(Address);
+        if (table < server.base || table % sizeof(Address) || slot.value > 1023 ||
+            !server.constants.Contains(table - server.base, bytes))
+            slot.error = "vtable slot outside server constants";
+        else slot.address = table + bytes - sizeof(Address);
+    }
+    auto &frame = entries.at("frame_rva");
+    if (frame.error.empty())
+    {
+        if (!server.code.Contains(frame.value, 1)) frame.error = "outside server code";
+        else if (entries.at("GameFrame").address != server.base + frame.value)
+            frame.error = "GameFrame signature mismatch";
+        else frame.address = server.base + frame.value;
+    }
+    for (auto name : {"globals_rva", "default_rva", "curtime", "tickcount", "interval"})
+        if (entries.at(name).error.empty())
+            CheckOperand(name, records.at(name), records, serverCode, out);
+
+    auto &cell = entries.at("globals_rva");
+    auto &fallback = entries.at("default_rva");
+    auto &time = entries.at("curtime");
+    auto &tick = entries.at("tickcount");
+    auto &interval = entries.at("interval");
+    if (time.error.empty() && tick.error.empty() && interval.error.empty())
+    {
+        if (time.value == tick.value || time.value == interval.value || tick.value == interval.value)
+            time.error = "overlapping clock fields";
+        const auto length = std::max({time.value, tick.value, interval.value}) + 4;
+        if (fallback.error.empty() && !server.data.Contains(fallback.value, length))
+            fallback.error = "placeholder outside server data";
+        if (cell.address && fallback.address && cell.address < fallback.address + length &&
+            fallback.address < cell.address + sizeof(Address))
+            cell.error = "pointer overlaps placeholder";
+    }
+
+    // Report the root signature error before its dependent numeric checks.
+    for (const auto &list : {std::span<const char *const>(signatures), std::span<const char *const>(numbers)})
+        for (auto name : list)
+            if (!entries.at(name).error.empty())
+            {
+                out.error = std::string(name) + " " + entries.at(name).error;
+                return out;
+            }
+    out.timers = {slot.value, frame.address, cell.address, fallback.address,
+                  time.value, tick.value, interval.value};
+    return out;
+}
+
+Result ResolveFile(const wchar_t *path, const Module &engine, const Module &server,
+                   Address table, const Reader &read)
+{
+    std::ifstream input(std::filesystem::path(path), std::ios::binary);
+    if (!input) return Pending("missing or unreadable dota.gamedata");
+    std::string text(MaxFile + 1, '\0');
+    input.read(text.data(), text.size());
+    if (input.bad()) return Pending("cannot read dota.gamedata");
+    text.resize(static_cast<std::size_t>(input.gcount()));
+    return Resolve(text, engine, server, table, read);
+}
+
+Result Load(Address plugin, Address server, Address table)
+{
+    try
+    {
+        Module engineImage, serverImage;
+        if (!Inspect(reinterpret_cast<Address>(GetModuleHandleW(L"engine2.dll")), ReadMemory, engineImage))
+            return Pending("cannot verify engine2.dll x64 PE sections");
+        if (!Inspect(server, ReadMemory, serverImage))
+            return Pending("cannot verify server.dll x64 PE sections");
+        wchar_t path[1024];
+        DWORD length = GetModuleFileNameW(reinterpret_cast<HMODULE>(plugin), path, 1024);
+        if (!length || length >= 1024) return Pending("cannot locate dota.gamedata");
+        auto file = std::filesystem::path(path).parent_path() / L"dota.gamedata";
+        auto result = ResolveFile(file.c_str(), engineImage, serverImage, table, ReadMemory);
+        result.entries["engine2.dll"].address = engineImage.base;
+        result.entries["server.dll"].address = serverImage.base;
+        return result;
+    }
+    catch (const std::exception &)
+    {
+        return {{}, "game data loading failed"};
+    }
+}
+}

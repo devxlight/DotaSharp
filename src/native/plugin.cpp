@@ -29,63 +29,40 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
 
         // Virtual::IsActive only checks the instance filter, even if setup
         // failed. The fork records a slot here only for a valid hook ID.
-        bool RegisteredAt(std::uintptr_t table)
+        bool RegisteredAt(std::uintptr_t table, std::uint32_t slot)
         {
             std::lock_guard guard(_hooks_stored);
-            return _addr_hook_ids.contains(reinterpret_cast<void **>(table) + game_frame::Slot);
+            return _addr_hook_ids.contains(reinterpret_cast<void **>(table) + slot);
         }
     };
     game_frame::Registration<FrameHook> frame;
     std::uintptr_t frameTable = 0;
     ClockDiagnostics stats;
-    std::uintptr_t serverBase = 0;
+    gamedata::Result data;
     SimulationClock clock;
     bool active = false, inMap = false, ended = false, warned = false, verified = false;
 
-    template<typename T>
-    static bool Read(std::uintptr_t address, T &value)
-    {
-        SIZE_T bytes = 0;
-        return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void *>(address),
-                                 &value, sizeof(value), &bytes) && bytes == sizeof(value);
-    }
-
-    static bool ReadBuild(HMODULE module, game_frame::Build &build)
-    {
-        const auto base = reinterpret_cast<std::uintptr_t>(module);
-        IMAGE_DOS_HEADER dos{};
-        IMAGE_NT_HEADERS64 nt{};
-        if (!module || !Read(base, dos) || dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew <= 0 ||
-            !Read(base + dos.e_lfanew, nt) || nt.Signature != IMAGE_NT_SIGNATURE ||
-            nt.FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64 ||
-            nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC)
-            return false;
-        build = {nt.FileHeader.TimeDateStamp, nt.OptionalHeader.SizeOfImage};
-        return true;
-    }
-
-    static std::uintptr_t ReadTarget(std::uintptr_t table)
+    static std::uintptr_t ReadTarget(std::uintptr_t table, std::uint32_t slot)
     {
         std::uintptr_t target = 0;
-        if (!table || !Read(table + game_frame::Slot * sizeof(void *), target)) return 0;
+        if (!table || !gamedata::ReadMemory(table + slot * sizeof(void *), &target, sizeof(target))) return 0;
         return target;
     }
 
-    static std::uintptr_t OriginalTarget(std::uintptr_t table)
+    static std::uintptr_t OriginalTarget(std::uintptr_t table, std::uint32_t slot)
     {
-        auto original = KHook::FindOriginalVirtual(reinterpret_cast<void **>(table), game_frame::Slot);
+        auto original = KHook::FindOriginalVirtual(reinterpret_cast<void **>(table), slot);
         return reinterpret_cast<std::uintptr_t>(original);
     }
 
     const char *InstallFrame(ISmmAPI *ismm)
     {
-        if (!KHook::__exported__khook) return "Metamod hook service unavailable";
         auto factory = ismm->GetServerFactory(false);
         auto server = factory ? static_cast<ISource2Server *>(factory("Source2Server001", nullptr)) : nullptr;
         if (!server) return "Source2Server001 unavailable";
 
         std::uintptr_t table = 0;
-        if (!Read(reinterpret_cast<std::uintptr_t>(server), table) || !table)
+        if (!gamedata::ReadMemory(reinterpret_cast<std::uintptr_t>(server), &table, sizeof(table)) || !table)
             return "cannot read Source2Server001 vtable";
         frameTable = table; // Keep diagnostics available even if the guard rejects the slot.
 
@@ -101,32 +78,28 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
         if (!name || _wcsicmp(name + 1, L"server.dll") != 0)
             return "cannot verify server.dll as vtable owner";
 
-        game_frame::Build engineBuild{}, serverBuild{};
-        if (!ReadBuild(GetModuleHandleW(L"engine2.dll"), engineBuild))
-            return "cannot verify engine2.dll x64 PE headers";
-        if (!ReadBuild(module, serverBuild)) return "cannot verify server.dll x64 PE headers";
-        const auto base = reinterpret_cast<std::uintptr_t>(module);
-        auto reason = frame.Attach(engineBuild, serverBuild, base, table, ReadTarget, OriginalTarget,
+        data = gamedata::Load(reinterpret_cast<std::uintptr_t>(&__ImageBase),
+                              reinterpret_cast<std::uintptr_t>(module), table);
+        if (!data.error.empty()) return data.error.c_str();
+        if (!KHook::__exported__khook) return "Metamod hook service unavailable";
+        return frame.Attach(data.timers, table, ReadTarget, OriginalTarget,
             [&](auto &hook) {
-                hook.emplace(game_frame::Slot, this, nullptr, &DotaSharp::AfterFrame).Add(server);
+                hook.emplace(data.timers.slot, this, nullptr, &DotaSharp::AfterFrame).Add(server);
             });
-        if (reason) return reason;
-        serverBase = base;
-        return nullptr;
     }
 
     const char *HookInstalled(std::uintptr_t current) const
     {
         if (!frame.Registered()) return "no";
         if (!current || !KHook::__exported__khook) return "unknown";
-        if (current == serverBase + game_frame::TargetRva) return "no";
-        return frame.Matches(frameTable, current, OriginalTarget(frameTable)) ? "yes" : "unknown";
+        if (current == data.timers.target) return "no";
+        return frame.Matches(frameTable, data.timers.slot, current, OriginalTarget(frameTable, data.timers.slot)) ? "yes" : "unknown";
     }
 
     bool ReadGlobals(std::optional<std::uintptr_t> &address, game_frame::GlobalsSample &sample) const
     {
-        return game_frame::ReadGlobals(serverBase,
-            [](std::uintptr_t source, auto &value) { return Read(source, value); }, address, sample);
+        return frame.Registered() &&
+               game_frame::ReadGlobals(data.timers, gamedata::ReadMemory, address, sample);
     }
 
     void StartMap(const char *name)
@@ -220,6 +193,7 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
 
 public:
     void PrintClock();
+    void PrintData() const;
     bool Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, bool late) override;
     bool Unload(char *, size_t) override
     {
@@ -228,7 +202,7 @@ public:
         // Destroy the callback synchronously while this load's KHook service is alive.
         frame.Detach();
         frameTable = 0;
-        serverBase = 0;
+        data = {};
         plugin_console::DetachAll();
         return true;
     }
@@ -251,13 +225,31 @@ static void LogLine(const char *line) noexcept
     META_CONPRINTF("[DotaSharp] %s\n", line);
 }
 
+void DotaSharp::PrintData() const
+{
+    if (!data.error.empty()) META_CONPRINTF("[DotaSharp] timers disabled: %s\n", data.error.c_str());
+    std::optional<std::uintptr_t> globals;
+    game_frame::GlobalsSample sample;
+    const bool live = ReadGlobals(globals, sample);
+    for (const auto &[name, entry] : data.entries)
+    {
+        auto address = entry.address;
+        if (entry.field && live && entry.error.empty()) address = *globals + entry.value;
+        const char *status = !entry.error.empty() ? entry.error.c_str() :
+                             address ? "resolved" : entry.field ? "no live sample" : "unresolved";
+        char location[32] = "n/a";
+        if (address) std::snprintf(location, sizeof(location), "0x%llX", address);
+        META_CONPRINTF("[DotaSharp] %s address=%s status=%s\n", name.c_str(), location, status);
+    }
+}
+
 void DotaSharp::PrintClock()
 {
-    const auto target = ReadTarget(frameTable);
+    const auto target = data.timers.target ? ReadTarget(frameTable, data.timers.slot) : 0;
     if (target)
-        META_CONPRINTF("[DotaSharp] GameFrame slot_20_target=0x%llX\n", target);
+        META_CONPRINTF("[DotaSharp] GameFrame slot_%u_target=0x%llX\n", data.timers.slot, target);
     else
-        LogLine("GameFrame slot_20_target=unavailable");
+        LogLine("GameFrame slot_target=unavailable");
     META_CONPRINTF("[DotaSharp] GameFrame installed=%s registered=%d calls=%llu simulating_true=%llu\n",
                    HookInstalled(target), frame.Registered(), stats.calls.load(), stats.simulating.load());
     META_CONPRINTF("[DotaSharp] Tick returns wrong_thread=%llu inactive=%llu ended=%llu not_simulating=%llu unreadable=%llu late_start=%llu\n",
@@ -270,15 +262,15 @@ void DotaSharp::PrintClock()
     game_frame::GlobalsSample sample;
     std::optional<std::uintptr_t> address;
     const bool readable = ReadGlobals(address, sample);
-    if (!serverBase)
+    if (!frame.Registered())
         LogLine("globals source=disabled address=n/a");
     else if (!address)
         META_CONPRINTF("[DotaSharp] globals source=server.dll+0x%llX address=unreadable\n",
-                       game_frame::GlobalsSlotRva);
+                       static_cast<unsigned long long>(data.entries.at("globals_rva").value));
     else
         META_CONPRINTF("[DotaSharp] globals source=server.dll+0x%llX address=0x%llX%s\n",
-                       game_frame::GlobalsSlotRva, *address,
-                       *address == serverBase + game_frame::DefaultGlobalsRva ? " (placeholder)" : "");
+                       static_cast<unsigned long long>(data.entries.at("globals_rva").value), *address,
+                       *address == data.timers.placeholder ? " (placeholder)" : "");
     if (readable)
         META_CONPRINTF("[DotaSharp] globals readable=1 tickcount=%d curtime=%.9g interval_per_tick=%.9g\n",
                        sample.tickcount, sample.curtime, sample.interval);
@@ -340,6 +332,8 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
         {"ds_ping", "Send text to DotaSharp.Core.", Ping},
         {"ds_plugins", "Manage DotaSharp plugins: list | load | unload | reload", Plugins},
         {"ds_version", "Print the DotaSharp version and commit.", Version},
+        {"ds_gamedata", "List game data addresses and validation results.",
+         [](const CCommandContext &, const CCommand &) { g_DotaSharp.PrintData(); }},
         {"ds_clock", "Print GameFrame, level and simulation clock diagnostics.",
          [](const CCommandContext &, const CCommand &) { g_DotaSharp.PrintClock(); }},
     };
@@ -362,7 +356,17 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
     inMap = ended = warned = verified = false;
     ismm->AddListener(this, this);
     if (auto reason = InstallFrame(ismm))
-        META_CONPRINTF("[DotaSharp] Timers suspended. %s.\n", reason);
+    {
+        if (data.error.empty())
+        {
+            data.error = reason;
+            if (data.timers.target) data.entries.at("frame_slot").error = reason;
+        }
+        META_CONPRINTF("[DotaSharp] Timers suspended. %s.\n", data.error.c_str());
+    }
+    for (const auto &[name, entry] : data.entries)
+        if (entry.independent && !entry.error.empty())
+            META_CONPRINTF("[DotaSharp] Signature %s disabled. %s.\n", name.c_str(), entry.error.c_str());
     active = true;
     return true;
 }

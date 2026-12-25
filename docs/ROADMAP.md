@@ -15,6 +15,10 @@ commit, Dota build, server mode and evidence in [HANDOFF.md](HANDOFF.md).
 Repeat affected tests after engine updates. Ship examples and cleanup tests
 with each new API.
 
+Implementation order after milestone 7 starts with the first slice of
+**milestone 9 before milestone 8**. Game events and later milestones need
+the shared address resolver. The milestone numbers below remain stable.
+
 1. **Native plugin (verified).** Load through the dota2-fix Metamod fork,
    print the expected commit, start a map, unload and load again without a crash.
 2. **.NET hosting (verified).** Start .NET 10, confirm active status, shut
@@ -59,9 +63,12 @@ with each new API.
 8. **Game events.** Confirm names and payloads against live Dota events.
    Deliver one typed notification per occurrence, handle missing fields,
    isolate throwing handlers and remove subscriptions on unload.
-9. **Game data and signatures.** Select data by platform and build. Validate
-   each required address against the tested module. Missing, ambiguous or
-   incompatible data must disable only dependent features with a diagnostic.
+9. **Game data and signatures (first slice implemented, live checks open).**
+   [Game data v1](GAMEDATA.md) supplies GameFrame and globals for an exact
+   platform and PE build pair. Require unique matches in the named module's
+   code and validate fields and addresses before use. Verify `ds_gamedata`,
+   isolated failures, timers and repeated Meta reloads on both local modes.
+   Extend the resolver as later features need more entries.
 10. **Entities and schema.** Resolve field types at runtime. Enumerate entities,
     read a known field and verify a supported write on a test entity. Reject
     mismatched types and stale handles after destruction, reuse or map change.

@@ -25,6 +25,23 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
+- Milestone 9's first slice moved ahead of milestone 8 because events and
+  later milestones depend on build-specific address resolution. See the
+  [format and update procedure](GAMEDATA.md). The package ships
+  `addons/dotasharp/bin/win64/dota.gamedata` beside the native DLL.
+  The file supplies both PE identities, the vtable index, RVAs, field
+  offsets and instruction signatures. The loader selects one exact win64
+  profile on each load. No address defaults are compiled into the plugin.
+- Offline checks on the installed build found exactly one match in the
+  server code section for each pattern. GameFrame was at RVA 0x23D0330,
+  GlobalsAccess at 0x23D05A7 and SetGlobals at 0x23CFE60. Their operands
+  and the on-disk vtable agree with the recorded values below.
+  These checks used files only. In-game verification of the new resolver,
+  diagnostics and Meta reload on both local modes remains open.
+- `ds_gamedata` uses the built-in caller check. Review the addresses and
+  status alongside `ds_clock`. An invalid required record suspends timers
+  with one reason. Independent signatures can fail separately. The hook
+  still checks the exact original, including during trampoline reuse.
 - Milestone 7 (ABI 4) is verified locally on listen and dedicated servers
   except for timer behavior during hibernation, still unverified in both
   modes. Remote checks remain open and multiplayer stays blocked.
@@ -180,7 +197,7 @@ callbacks on unload. In `tier0_perproject/convar.cpp`, static registration
 is guarded and unregistering destroys the pending lists. Pinning the DLL
 alone would leave the four built-ins without callbacks on the next load.
 
-DotaSharp now pins its DLL for the process and explicitly registers the five
+DotaSharp now pins its DLL for the process and explicitly registers the six
 built-ins on every load. After managed shutdown it detaches remaining callbacks
 using the latest registration refs. It keeps names, help and ownership records
 for the same ICvar instance. This relies on stable access indices. An ABI
@@ -245,7 +262,7 @@ TimeDateStamp 0x6B2C2738, SizeOfImage 0x6CFC000 and slot 20 initially at
 module base + 0x23D0330. See the reload case below. A failed check logs
 one suspension reason and leaves ABI 4 loaded. Never fall back to slot 19.
 Reinspect after updates.
-tests/console/reload.cpp checks the decision at compile time.
+Native tests cover profile selection, resolution and callback registration.
 
 Audit of DotaSharp and dota2-fix 3055ec5 found no other calls or hooks via
 the SDK ISource2Server declaration. loader/gamedll.cpp patches Init (slot 3)
@@ -275,7 +292,7 @@ confirmed that detour lifetime extends beyond callback removal.
 
 DotaSharp's pinned DLL remembers the table, original and trampoline after
 a verified first install. Each reload checks both builds again. A patched
-slot must match the recorded table and trampoline exactly and KHook must
+slot must match the recorded table, index and trampoline exactly and KHook must
 report the inspected original. The plugin checks the hook ID registration,
 live target and original again after Add, dropping the callback on failure.
 Unload disables dispatch and destroys the callback through the current

@@ -45,6 +45,7 @@ jobs:
             test -s "package/addons/dotasharp/bin/win64/$file"
           done
           test -s package/addons/metamod/dotasharp.vdf
+          test -s package/addons/dotasharp/bin/win64/dota.gamedata
 
       - name: Test managed API and ABI
         working-directory: dotasharp
@@ -73,6 +74,9 @@ jobs:
           for /f "delims=" %%i in ('"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath') do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
           cl /std:c++20 /MT /EHsc /Itests\console /Isrc\native tests\console\reload.cpp /Fe:build\reload.exe || exit /b 1
           build\reload.exe || exit /b 1
+          fc.exe /b gamedata\dota.gamedata build\package\addons\dotasharp\bin\win64\dota.gamedata || exit /b 1
+          cl /std:c++20 /MT /EHsc /Isrc\native tests\gamedata_tests.cpp src\native\gamedata.cpp /Fe:build\gamedata.exe || exit /b 1
+          build\gamedata.exe || exit /b 1
           mkdir build\smoke\addons\dotasharp\bin\win64
           xcopy /E /I build\sample\addons build\smoke\addons || exit /b 1
           copy build\package\addons\dotasharp\bin\win64\* build\smoke\addons\dotasharp\bin\win64\
