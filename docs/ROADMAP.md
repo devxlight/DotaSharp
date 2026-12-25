@@ -60,7 +60,8 @@ the shared address resolver. The milestone numbers below remain stable.
    violations now include both plugins. Cause and impact remain unknown.
    See [local results and log evidence](HANDOFF.md#status). Remote checks
    remain open and multiplayer stays blocked.
-8. **Game events (implemented, pending live verification).** Confirm names and payloads against live Dota events.
+8. **Game events (verified on a local listen server, dedicated pending).**
+   Confirm names and payloads against live Dota events.
    Deliver one typed notification per occurrence, handle missing fields,
    isolate throwing handlers and remove subscriptions on unload.
 9. **Game data and signatures (first slice verified locally).**

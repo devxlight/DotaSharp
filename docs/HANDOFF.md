@@ -25,7 +25,31 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
-- Milestone 8 is implemented in ABI 5 and awaits game verification.
+- Milestone 8 is verified on a local listen server, dedicated pending.
+  The user reported these results for `9c64b0a`.
+  - ABI 5 was active. Every `ds_gamedata` entry and the event resolver
+    resolved. All three listeners registered.
+  - Native and managed counts matched for `dota_game_state_change`,
+    `entity_killed` and `dota_player_used_ability`. Victim and attacker
+    indices were non-null. Their mapping to actual units remains unverified.
+    Ability names included `abaddon_aphotic_shield` and `invoker_sun_strike`.
+  - The framework caught the intentional handler exception. The later
+    handler logged `Event isolation PASS` and delivery continued.
+  - Across two TestPlugin reloads, the old context was collected and plugin
+    totals reset each time. Framework totals continued. Matching count
+    deltas showed no duplicate delivery.
+  - After `map dota`, all listeners remained registered. Framework and plugin
+    deltas matched for all three events. `ds_test_timers` passed.
+  - Mid-match `meta unload` and `meta load` collected the contexts and reset
+    counters. Native/managed/plugin counts were 12/12/12 kills and 1/1/1
+    casts. `ds_test_timers` passed once.
+  - **Open issue.** After the late load, TestPlugin logged `map start:`
+    with an empty map name.
+  - Dedicated server events and in-game isolation of event and timer
+    gamedata failures remain unverified. See [the event checks](PLUGINS.md#milestone-8-checks).
+    Deferred Meta unload from inside an event handler has offline coverage
+    only because no plugin API can trigger it.
+- Milestone 8 installation and offline checks for `9c64b0a`.
   [EVENTS.md](EVENTS.md) records the offline build 7052 checks. The local
   managed API, ABI and plugin tests passed. Windows CI passed.
   With Dota closed, installed `dotasharp-win64`, HelloPlugin and only
@@ -33,11 +57,6 @@ Testing is limited to a local server.
   [run 51832212337](https://github.com/devxlight/DotaSharp/actions/runs/51832212337)
   for `9c64b0a`. All 14 installed SHA-256 hashes matched the artifacts,
   including `dota.gamedata`. ThrowingPlugin was absent. Dota was not launched.
-  Deferred Meta unload from inside an event handler has offline coverage
-  only because no plugin API can trigger it.
-  Next, follow [the event checks](PLUGINS.md#milestone-8-checks) on both
-  server modes. Record registration, payloads, counts, exception isolation,
-  map transitions and reload behavior. Do not infer live delivery from CI.
 - Milestone 9's first slice is verified locally. The user reported the
   following results for `a6348c5`, build 7052.
   - On the local listen server, every `ds_gamedata` entry resolved and
