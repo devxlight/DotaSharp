@@ -57,5 +57,17 @@ internal static unsafe partial class Program
         scope.Close();
         CheckDisposed(() => scope.Server.Once(1, () => { }));
         Check(Event(0, 0.05, null) == 0 && Event(2, 0, null) == 0 && cancelled == 0);
+
+        // Late starts use the same ABI. End must reuse the copied name, including fallback.
+        string started = null, ended = null;
+        server.MapStarted += name => started = name;
+        server.MapEnded += name => ended = name;
+        foreach (var expected in new[] { "workshop/123/Dota_Test", "" })
+        {
+            byte[] buffer = System.Text.Encoding.UTF8.GetBytes(expected + "\0");
+            fixed (byte* name = buffer) Check(Event(1, 0, name) == 0);
+            Array.Clear(buffer);
+            Check(started == expected && Event(2, 0, null) == 0 && ended == expected);
+        }
     }
 }

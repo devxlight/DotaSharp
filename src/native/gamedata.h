@@ -57,9 +57,12 @@ struct Result
     std::string error;
     Timers timers;
     Events events;
+    std::uint32_t mapNameOffset = 0;
+    std::string mapNameError = "unresolved";
     std::string eventError = "unresolved";
 };
 
+std::string ReadMapName(Address globals, std::uint32_t offset, const Reader &read);
 bool ReadMemory(Address address, void *out, std::size_t bytes);
 bool Inspect(Address base, const Reader &read, Module &module);
 Result Resolve(std::string_view text, const Module &engine, const Module &server,

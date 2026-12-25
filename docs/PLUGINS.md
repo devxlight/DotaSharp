@@ -132,7 +132,8 @@ server.Once(5, timer.Cancel);
 
 Time is measured in validated simulation seconds observed since map start
 or framework attachment. It resets after map end. A late framework load
-can report a start with an empty map name. Loading a plugin mid-map does
+uses the [current map name](#late-load-map-name) when available.
+Loading a plugin mid-map does
 not replay earlier events. Map end clears pending timers, including those
 created by end handlers. Subscriptions persist across maps until removed
 or the plugin closes. Unload, failed load, reload and framework shutdown
@@ -206,6 +207,30 @@ for ABI 5 and look for the map start and advancing clock messages.
    the timer test. Check for one PASS, no duplicate callbacks and no old
    probe output after ten simulation seconds. Repeat this cycle at least
    three times, then verify clean shutdown.
+
+## Late-load map name
+
+Normal starts use the name from OnLevelInit. If Meta loads mid-map,
+the first advancing simulation sample supplies the current map name
+from server globals. The framework copies the string without adding
+or removing paths or extensions. MapEnded receives the same name as
+MapStarted, including an empty string if recovery failed.
+
+Check on both local server modes with TestPlugin and matching gamedata.
+
+1. Start `map dota`. Compare the TestPlugin start line with `ds_clock`.
+   Expect `map="dota" source=OnLevelInit late_name_resolver=resolved`.
+2. Unload and load DotaSharp through Meta during simulation. After ticks
+   advance, expect one TestPlugin start with the same name and
+   `map="dota" source=CGlobalVars.mapname late_name_resolver=resolved`.
+3. Run `map dota` again. Check the end name against the late start and
+   the next start against OnLevelInit. Repeat on a custom map if available.
+4. With only the `map_name` record omitted on a late load, expect
+   `map="" source=fallback-unresolved late_name_resolver=missing map_name`.
+   A failed pointer or string read shows `source=fallback-read`.
+   Confirm `ds_test_timers` passes and `ds_events` shows continuing delivery.
+   Restore the matching profile after testing. Between maps the source
+   is `none`.
 
 ## Framework reload
 

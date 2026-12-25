@@ -25,6 +25,11 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
+- Late Meta load now attempts to recover the map name on the first
+  advancing simulation sample. See [the binary evidence](#late-load-map-name)
+  and [the live checks](PLUGINS.md#late-load-map-name). Local managed
+  timer and plugin tests passed. The new path awaits listen and dedicated
+  testing. No installation or game launch occurred for this change.
 - Milestone 8 is verified on local listen and dedicated servers on
   `9c64b0a`. The user also verified event and timer gamedata failure
   isolation in both directions on the listen server.
@@ -471,6 +476,48 @@ Unload disables dispatch and destroys the callback through the current
 plugin's hook service. The next load obtains a fresh service and registers
 one callback. No manual slot writes or fork changes. Native tests simulate
 retained slots, repeated loads, duplicate rejection and failed verification.
+
+## Late-load map name
+
+Offline evidence for build 7052. All addresses below are engine2.dll
+RVAs unless stated otherwise. The SDK declares `CGlobalVars::mapname`
+as `string_t` in `engine2/gameshareddefs.h`. The pointer representation
+and offset come from the installed binary.
+
+- The Source2EngineToServer001 table at 0x5522D0 has entry 0x552698
+  (zero-based slot 121) pointing to 0xA0CE0. Its behavior matches
+  `IVEngineServer2::GetMapName()` returning `const char *`. No explicit
+  arguments are consumed. It loads the server from 0x91A9A0, returns
+  a static string if absent, otherwise calls [vtable+0x38] with the
+  server in RCX and returns the 64-bit value at [RAX+0x60] in RAX.
+  The new profile pattern matched once in engine2 .text at 0xA0CE0.
+- MSVC RTTI identifies the primary CNetworkGameServer table at 0x551D50.
+  Slot 7 at 0xB22B0 is `lea rax,[rcx+58h]`, then `ret`, matching
+  `CGlobalVars *GetGlobals()`. This is the same embedded object passed
+  to the server DLL below. Slot 26 at 0xB2600 returns the string pointer
+  at server+0x170 or an empty string, matching the SDK's
+  `const char *GetMapName() const`. Slot 25 at 0xB25E0 forwards the
+  setter to that string. Init at 0x9ABB0 passes the third argument
+  (map name in R8) to 0xAC380, which assigns the string at +0x170.
+- At 0x9D310 the engine loads that same string, substitutes an empty
+  string for null and stores the pointer at server+0xB8 at 0x9D349.
+  That is globals+0x60. The same pointer feeds the `Loading map "%s"`
+  message at 0x9D3EB. A second load at 0x9D9FD writes the same field
+  at 0x9DA0E. This corroborates an eight-byte pointer to NUL-terminated
+  characters rather than an inline buffer or a numeric symbol.
+- In dota2-fix, `Source2Provider::Hook_LoopInitPost` passes the
+  `levelname` KeyValues string to OnLevelInit. Engine code at 0x13DFDB
+  reads that key into the loop object's string at +0x28. The load at
+  0x13E359 uses it for the server level-loading message. The archived
+  dedicated log above shows both messages using `dota` at 23:01:11
+  and 23:11:08. This supports preserving the string as supplied. Exact
+  callback equivalence on other maps remains a live check.
+
+No new virtual call is made. Read the field once from the same globals
+sample used by Tick, copy the name and discard the engine pointer. A
+missing optional record, a mismatch or a bad read leaves the name empty.
+The installed `9c64b0a` data and its saved test variants predate this
+record. Use the new matching package for live verification.
 
 ## Server globals evidence
 

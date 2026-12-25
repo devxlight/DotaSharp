@@ -34,6 +34,51 @@ std::string Change(std::string from, std::string to)
     return std::string(profile).replace(pos, from.size(), to);
 }
 
+void TestMapName()
+{
+    constexpr Address globals = 0x10000, stringAddress = 0x20000;
+    Address pointer = stringAddress;
+    std::string name = "workshop/123/Dota_Test";
+    size_t available = name.size() + 1;
+    Reader read = [&](Address source, void *target, size_t count) {
+        if (source == globals + 0x60 && count == sizeof(pointer))
+        {
+            std::memcpy(target, &pointer, count);
+            return true;
+        }
+        if (source < stringAddress || source - stringAddress >= available || count != 1) return false;
+        std::memcpy(target, name.c_str() + (source - stringAddress), 1);
+        return true;
+    };
+    auto sample = [&] { return ReadMapName(globals, 0x60, read); };
+    auto copy = sample();
+    assert(copy == name);
+    name[0] = 'W';
+    assert(copy != name && sample() == name);
+    assert(ReadMapName(globals, 0, read).empty());
+    assert(ReadMapName(globals, 0x68, read).empty());
+    assert(ReadMapName(UINTPTR_MAX, 0x60, read).empty());
+    available = 3;
+    assert(sample().empty());
+    pointer = 0;
+    assert(sample().empty());
+    pointer = UINTPTR_MAX;
+    assert(sample().empty());
+    pointer = stringAddress;
+    for (const char *bad : {"", " ", "bad\nname", "bad\xFF", "bad\"name"})
+    {
+        name = bad;
+        available = name.size() + 1;
+        assert(sample().empty());
+    }
+    name.assign(256, 'x');
+    available = name.size() + 1;
+    assert(sample().empty());
+    name = "dota";
+    available = name.size() + 1;
+    assert(sample() == "dota");
+}
+
 void TestEventResolver()
 {
     Module image = server;
@@ -74,13 +119,40 @@ event_methods 0x120 0x120 0x120 0x121 0x121 0x121 0x121
 event_site 0x15F 0x03 0x1A
 event_signature server.dll 48 8D 0D ?? ?? ?? ?? 49 8B 04 38 45 8B 44 38 08 48 85 C0 48 0F 45 D0 48 8B 05 ?? ?? ?? ?? FF 50 08
 )";
+    unsigned char engineCode[0x80]{0x48, 0x8B, 0x40, 0x60, 0xC3};
+    bool readable = true;
     Reader read = [&](Address a, void *target, size_t n) {
+        if (a == engine.base + engine.code.rva && n == sizeof(engineCode))
+        {
+            if (!readable) return false;
+            std::memcpy(target, engineCode, n);
+            return true;
+        }
         if (a < image.base || n > sizeof(bytes) || a - image.base > sizeof(bytes) - n) return false;
         std::memcpy(target, bytes + (a - image.base), n);
         return true;
     };
     auto resolve = [&](const std::string &text) { return Resolve(text, engine, image, vtable, read); };
-    const auto good = resolve(timers + events);
+    const std::string map = "map_name 0x60 0x100 0x3 engine2.dll 48 8B 40 ?? C3\n";
+    auto checkIsolation = [&](const std::string &record) {
+        auto result = resolve(timers + events + record);
+        assert(!result.mapNameError.empty() && !result.mapNameOffset);
+        assert(result.error.empty() && result.timers.target && result.eventError.empty() && result.events.Valid(read));
+    };
+    checkIsolation("");
+    checkIsolation(map + map);
+    checkIsolation("map_name bad");
+    checkIsolation("map_name 0x68 0x100 0x3 engine2.dll 48 8B 40 ?? C3");
+    checkIsolation("map_name 0x60 0x110 0x3 engine2.dll 48 8B 40 ?? C3");
+    checkIsolation("map_name 0x60 0x100 0x4 engine2.dll 48 8B 40 ?? C3");
+    readable = false;
+    checkIsolation(map);
+    readable = true;
+    std::memcpy(engineCode + 16, engineCode, 5);
+    checkIsolation(map);
+    engineCode[16] = 0;
+    const auto good = resolve(timers + events + map);
+    assert(good.mapNameError.empty() && good.mapNameOffset == 0x60);
     assert(good.error.empty() && good.eventError.empty() && good.timers.target);
     assert(good.events.Accepts(image.base + 0x320, read));
     assert(!good.events.Accepts(image.base + 0x310, read));
@@ -254,5 +326,6 @@ int main()
 {
     TestImage();
     TestResolver();
+    TestMapName();
     TestEventResolver();
 }

@@ -12,6 +12,7 @@
 #include <charconv>
 #include <map>
 #include <string>
+#include <utility>
 #include <ISmmPlugin.h>
 #include <engine2/isource2server.h>
 #include <icvar.h>
@@ -51,6 +52,8 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
     ClockDiagnostics stats;
     gamedata::Result data;
     SimulationClock clock;
+    std::string mapName;
+    const char *mapSource = "none";
     game_events::Bridge<IGameEventListener2, IGameEventManager2, IGameEvent, GameEventKeySymbol_t> events;
     IVEngineServer2 *engine = nullptr;
     PluginId pluginId{};
@@ -117,19 +120,22 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
                game_frame::ReadGlobals(data.timers, gamedata::ReadMemory, address, sample);
     }
 
-    void StartMap(const char *name)
+    void StartMap(std::string name, const char *source)
     {
+        mapName = std::move(name);
+        mapSource = source;
         events.Activate();
         inMap = true;
         ended = warned = verified = false;
         clock = {};
-        hosting::ServerEvent(hosting::Event::MapStart, 0, name ? name : "");
+        hosting::ServerEvent(hosting::Event::MapStart, 0, mapName.c_str());
     }
 
     void OnLevelInit(const char *name, const char *, const char *, const char *, bool, bool) override
     {
         stats.levelInit.fetch_add(1, std::memory_order_relaxed);
-        if (GetCurrentThreadId() == plugin_console::mainThread && active) StartMap(name);
+        if (GetCurrentThreadId() == plugin_console::mainThread && active)
+            StartMap(name ? name : "", "OnLevelInit");
     }
 
     void OnLevelShutdown() override
@@ -140,6 +146,8 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
         ended = true;
         if (inMap) hosting::ServerEvent(hosting::Event::MapEnd);
         inMap = false;
+        mapName.clear();
+        mapSource = "none";
         clock = {};
     }
 
@@ -187,10 +195,13 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
         if (delta == 0) return;
         if (!inMap)
         {
-            // A late Metamod load missed level init. No map name is available.
+            // Use the globals from this advancing sample, never the fork's cached pointer.
             ++stats.lateStart;
             auto previous = clock;
-            StartMap("");
+            auto name = gamedata::ReadMapName(*address, data.mapNameOffset, gamedata::ReadMemory);
+            const char *source = !name.empty() ? "CGlobalVars.mapname" :
+                                 data.mapNameOffset ? "fallback-read" : "fallback-unresolved";
+            StartMap(std::move(name), source);
             clock = previous;
             return;
         }
@@ -296,6 +307,8 @@ void DotaSharp::PrintData() const
 
 void DotaSharp::PrintClock()
 {
+    META_CONPRINTF("[DotaSharp] map=\"%s\" source=%s late_name_resolver=%s\n",
+                   mapName.c_str(), mapSource, data.mapNameError.empty() ? "resolved" : data.mapNameError.c_str());
     const auto target = data.timers.target ? ReadTarget(frameTable, data.timers.slot) : 0;
     if (target)
         META_CONPRINTF("[DotaSharp] GameFrame slot_%u_target=0x%llX\n", data.timers.slot, target);
@@ -402,6 +415,8 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
     LocalFree(argv);
     if (!plugin_console::Attach(cvar, mode, commands, _countof(commands), error, maxlen))
         return false;
+    mapName.clear();
+    mapSource = "none";
     stats.Reset();
     PrintVersion();
     hosting::Start(LogLine, GetVersion(), plugin_console::Call);

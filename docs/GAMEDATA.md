@@ -1,6 +1,7 @@
 # Dota game data v1
 
-Timers and game events share build selection. Each validates its own records.
+Timers, game events and late-load map names share build selection.
+Each validates its own records.
 
 ## Format
 
@@ -36,6 +37,22 @@ from the framework package. The build checks do not authenticate files.
   the module and pattern. `event_layout` and `event_methods` list RVAs
   in the order shown in the profile. Recheck the [event ABI](EVENTS.md)
   before adding a build. Use `ds_events` for this group's diagnostics.
+
+## Optional late-load map name
+
+`map_name OFFSET GETTER_RVA OPERAND_OFFSET engine2.dll BYTE ...` is a
+separate record in the selected profile. The resolver requires a unique
+engine code match at GETTER_RVA. OPERAND_OFFSET must point to a wildcard
+disp8 in `mov rax,[rax+disp8]`. The actual displacement must equal the
+positive pointer-aligned OFFSET. The getter is evidence only. See the
+[build 7052 trace](HANDOFF.md#late-load-map-name) before porting it.
+
+On a missed level init, read the pointer at live globals + OFFSET and
+copy at most 255 bytes plus the terminator. Reject failed reads, empty or
+unterminated names, malformed UTF-8, ASCII controls, double quotes and
+leading spaces. Preserve case, paths and extensions. Missing, duplicate
+or invalid map records leave timers and event registration independent.
+`ds_clock` shows the resolver status and the source of the cached name.
 
 ## Safety and diagnostics
 

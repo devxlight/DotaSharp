@@ -90,6 +90,7 @@ Result Pending(const char *error = "")
     Result result;
     result.error = error;
     result.eventError = error;
+    result.mapNameError = error;
     for (auto name : numbers) result.entries.try_emplace(name);
     for (auto name : signatures) result.entries.try_emplace(name);
     return result;
@@ -114,9 +115,11 @@ bool Identifier(const std::string &name)
            name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == std::string::npos;
 }
 
+enum class Group { Timers, Events, Map };
+
 // Only the selected profile contributes entries. A duplicate key never overrides.
 std::string Select(std::string_view text, const Module &engine, const Module &server,
-                   Records &records, Result &out, bool events = false)
+                   Records &records, Result &out, Group group = Group::Timers)
 {
     if (text.empty() || text.size() > MaxFile) return "empty or oversized game data";
 
@@ -128,7 +131,9 @@ std::string Select(std::string_view text, const Module &engine, const Module &se
         Words w;
         for (std::string token; row >> token;) w.push_back(token);
         if (w.empty()) continue;
-        if (version && profile && w[0] != "build" && w[0].starts_with("event_") != events) continue;
+        const auto owner = w[0].starts_with("event_") ? Group::Events :
+                           w[0].starts_with("map_") ? Group::Map : Group::Timers;
+        if (version && profile && w[0] != "build" && owner != group) continue;
         for (unsigned char c : line)
             if ((c < 32 && c != '\t' && c != '\r') || c > 126) return "non-ASCII game data";
         if (w.front()[0] == '#') continue;
@@ -153,7 +158,13 @@ std::string Select(std::string_view text, const Module &engine, const Module &se
         }
         if (!profile) return "entry outside game data profile";
         if (!active) continue;
-        if (events)
+        if (group == Group::Map)
+        {
+            if (w[0] != "map_name" || !records.emplace("map_name", std::move(w)).second)
+                return "duplicate or unknown map record";
+            continue;
+        }
+        if (group == Group::Events)
         {
             auto key = w.front();
             if (records.size() >= 4 || !records.emplace(key, std::move(w)).second)
@@ -308,12 +319,39 @@ bool TableType(const Module &m, Address table, const char *name, const Reader &r
            read(m.base + col[3] + 16, type, length) && !std::strcmp(type, name);
 }
 
+std::string ResolveMapName(std::string_view text, Code &engine, const Module &server,
+                           const Reader &read, Result &out)
+{
+    Records records;
+    auto error = Select(text, engine.module, server, records, out, Group::Map);
+    if (!error.empty()) return error;
+    const auto &w = records["map_name"];
+    if (w.empty()) return "missing map_name";
+    std::uint32_t offset, site, operand;
+    if (w.size() < 6 || !Hex(w[1], offset) || !offset || offset > 127 || offset % sizeof(Address) ||
+        !Hex(w[2], site) || !Hex(w[3], operand) || w[4] != "engine2.dll" ||
+        operand < 3 || operand >= w.size() - 5 || w[5 + operand] != "??")
+        return "invalid map_name";
+    Words signature{"signature", "map_name", w[4]};
+    signature.insert(signature.end(), w.begin() + 5, w.end());
+    Entry match;
+    Scan(signature, engine, read, match);
+    if (!match.error.empty()) return match.error;
+    if (match.address != engine.module.base + site) return "map getter RVA mismatch";
+    const auto *field = engine.bytes.data() + (site - engine.module.code.rva) + operand;
+    // mov rax, [rax + disp8] after fetching the live globals.
+    if (std::memcmp(field - 3, "\x48\x8B\x40", 3) || *field != offset)
+        return "map pointer displacement mismatch";
+    out.mapNameOffset = offset;
+    return {};
+}
+
 std::string ResolveEvents(std::string_view text, const Module &engine, Code &code,
                           const Reader &read, Result &out)
 {
     const auto &m = code.module;
     Records records;
-    auto error = Select(text, engine, m, records, out, true);
+    auto error = Select(text, engine, m, records, out, Group::Events);
     if (!error.empty()) return error;
     auto parse = [&](const char *key, std::span<std::uint32_t> values) {
         auto &w = records[key];
@@ -364,6 +402,30 @@ std::string ResolveEvents(std::string_view text, const Module &engine, Code &cod
 }
 } // namespace
 
+std::string ReadMapName(Address globals, std::uint32_t offset, const Reader &read)
+{
+    Address text = 0;
+    if (!globals || !offset || globals > UINTPTR_MAX - offset - sizeof(text) ||
+        !read(globals + offset, &text, sizeof(text)) || !text) return {};
+
+    // Only on a late start. Stop at NUL even when the next page is unreadable.
+    char name[256];
+    if (text > UINTPTR_MAX - sizeof(name)) return {};
+    for (int i = 0; i < int(sizeof(name)); ++i)
+    {
+        if (!read(text + i, name + i, 1)) return {};
+        const auto c = static_cast<unsigned char>(name[i]);
+        if (!c)
+        {
+            if (!i || !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, name, i, nullptr, 0))
+                return {};
+            return std::string(name, i);
+        }
+        if (c < 32 || c == 127 || c == '"' || (!i && c == ' ')) return {};
+    }
+    return {};
+}
+
 bool Events::Valid(const Reader &read) const
 {
     if (!object || !PointsTo(read, pointer, object) || !PointsTo(read, object, managerTable))
@@ -386,6 +448,7 @@ Result Resolve(std::string_view text, const Module &engine, const Module &server
     Result out = Pending();
     Records records;
     Code engineCode{engine}, serverCode{server};
+    out.mapNameError = ResolveMapName(text, engineCode, server, read, out);
     out.eventError = ResolveEvents(text, engine, serverCode, read, out);
     out.error = Select(text, engine, server, records, out);
     if (!out.error.empty()) return out;

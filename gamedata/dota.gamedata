@@ -22,3 +22,6 @@ event_methods 0x2262F30 0x227CB90 0x2299DE0 0x227FA90 0x227F950 0x2281230 0x2281
 # Signature start, LEA and MOV displacement positions
 event_site 0x22B57FE 0x03 0x1A
 event_signature server.dll 48 8D 0D ?? ?? ?? ?? 49 8B 04 38 45 8B 44 38 08 48 85 C0 48 0F 45 D0 48 8B 05 ?? ?? ?? ?? FF 50 08
+
+# Optional CGlobalVars map pointer offset, getter RVA, disp8 position and engine code
+map_name 0x60 0xA0CE0 0x19 engine2.dll 48 83 EC 28 48 8B 0D ?? ?? ?? ?? 48 85 C9 74 0F 48 8B 01 FF 50 38 48 8B 40 ?? 48 83 C4 28 C3
