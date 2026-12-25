@@ -6,9 +6,11 @@ using DotaSharp.Core;
 
 internal static unsafe partial class Program
 {
-    private static readonly delegate* unmanaged<int, int, int, int, byte*, int> SendEvent = &Bootstrap.GameNotification;
+    private static readonly delegate* unmanaged<int, int, int, int, byte*, byte*, byte*, int> Notify = &Bootstrap.GameNotification;
+    private static int SendEvent(int kind, int fields, int victim, int attacker, byte* ability) =>
+        Notify(kind, fields, victim, attacker, ability, null, null);
 
-    // Stand in for the native side of ABI 5. Exercise the real unmanaged entry point.
+    // Stand in for the native side of ABI 6. Exercise the real unmanaged entry point.
     private sealed class FakeManager
     {
         public int Fire(EntityKilled e) =>
@@ -41,6 +43,19 @@ internal static unsafe partial class Program
         Check(Event(2, 0, null) == 0);
         StartMap();
         Check(manager.Fire(new EntityKilled(null, 0)) == 0 && kill == new EntityKilled(null, 0));
+        byte[] copied = "npc_dota_hero_axe\0"u8.ToArray();
+        fixed (byte* hero = copied, creep = "npc_dota_creep\0"u8)
+        {
+            Check(Notify(1, 3, 14, 17, null, creep, hero) == 0);
+            Array.Clear(copied);
+            Check(kill.Victim == new EntitySnapshot(14, "npc_dota_creep") &&
+                  kill.Attacker == new EntitySnapshot(17, "npc_dota_hero_axe"));
+            Check(Notify(1, 3, 14, 17, null, null, creep) == 0 && kill.Victim == null &&
+                  kill.VictimIndex == 14 && kill.Attacker.Index == 17);
+            Check(Notify(1, 1, 0, 0, null, creep, null) == 0 && kill.Victim.Index == 0 && kill.Attacker == null);
+            Check(Notify(1, 0, 0, 0, null, creep, null) == 1);
+            Check(Notify(0, 0, 0, 0, null, null, creep) == 1);
+        }
         Check(SendEvent(2, 0, 0, 0, null) == 0 && cast == new PlayerUsedAbility(null));
         byte empty = 0;
         Check(SendEvent(2, 0, 0, 0, &empty) == 0 && cast.AbilityName == "");

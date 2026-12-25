@@ -12,7 +12,7 @@ public sealed class TestPlugin : IPlugin
         var console = framework.Console;
         var log = framework.Logger;
         var server = framework.Server;
-        int states = 0, kills = 0, casts = 0;
+        int states = 0, kills = 0, casts = 0, heroKills = 0;
         bool armed = false, thrown = false;
         framework.Events.Subscribe<GameStateChanged>(e =>
         {
@@ -20,7 +20,15 @@ public sealed class TestPlugin : IPlugin
         });
         framework.Events.Subscribe<EntityKilled>(e =>
         {
-            if (++kills <= 3) log.Info($"kill #{kills}: {e}");
+            ++kills;
+            bool hero = e.Attacker?.DesignerClassName.StartsWith("npc_dota_hero_", StringComparison.Ordinal) == true;
+            if (hero) ++heroKills;
+            if (kills <= 3 || (hero && heroKills <= 3))
+            {
+                string tag = hero && heroKills <= 3 ? $" hero #{heroKills}" : "";
+                log.Info($"kill #{kills}{tag}: victim={e.VictimIndex}/{e.Victim?.DesignerClassName ?? "unknown"} " +
+                         $"attacker={e.AttackerIndex}/{e.Attacker?.DesignerClassName ?? "unknown"}");
+            }
             if (!armed) return;
             armed = false;
             thrown = true;

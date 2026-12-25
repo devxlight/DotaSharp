@@ -41,7 +41,7 @@ internal static unsafe partial class Program
             string bad = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "Bad")).FullName, "Bad.dll");
             File.WriteAllText(bad, "invalid");
             byte version = 49;
-            Api api = new() { Version = 5, Size = 40, Log = &Log, Console = Bridge, MainThreadId = Framework.GetCurrentThreadId(),
+            Api api = new() { Version = 6, Size = 40, Log = &Log, Console = Bridge, MainThreadId = Framework.GetCurrentThreadId(),
                               FrameworkVersion = &version, VersionLength = 1 };
             Lines.Clear();
             Check(Init(&api) == 0);
@@ -95,6 +95,11 @@ internal static unsafe partial class Program
                 Check(Lines.Count(line => line.Contains("Event isolation PASS")) == 1);
                 notify(key, -1, 1, args);
                 Check(Lines.Any(line => line.Contains("kills=21")));
+                Check(Lines.Count(line => line.Contains("victim=5/unknown attacker=6/unknown")) == 3);
+                fixed (byte* hero = "npc_dota_hero_axe\0"u8, creep = "npc_dota_creep\0"u8)
+                    for (int i = 0; i < 10; ++i) Check(Notify(1, 3, 5, 6, null, creep, hero) == 0);
+                Check(Lines.Count(line => line.Contains("hero #")) == 3);
+                Check(Lines.Count(line => line.Contains("victim=5/npc_dota_creep attacker=6/npc_dota_hero_axe")) == 3);
             }
             Lines.Clear();
             bool deferred = false;
@@ -112,6 +117,9 @@ internal static unsafe partial class Program
             Lines.Clear();
             Check(SendEvent(0, 0, 0, 0, null) == 0);
             Check(Lines.Count(line => line.Contains("state #1")) == 1);
+            fixed (byte* hero = "npc_dota_hero_axe\0"u8, creep = "npc_dota_creep\0"u8)
+                for (int i = 0; i < 6; ++i) Check(Notify(1, 3, 5, 6, null, creep, hero) == 0);
+            Check(Lines.Count(line => line.Contains("kill #")) == 3 && Lines.Count(line => line.Contains("hero #")) == 3);
             Command("load ThrowingPlugin", "Intentional failure", "context collected");
             Check(!Values.ContainsKey("ds_test_throw"));
             Values.Add("sv_cheats", "1");

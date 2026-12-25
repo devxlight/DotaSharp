@@ -1,6 +1,6 @@
 # Dota game data v1
 
-Timers, game events and late-load map names share build selection.
+Timers, events, late-load map names and entities share build selection.
 Each validates its own records.
 
 ## Format
@@ -53,6 +53,32 @@ unterminated names, malformed UTF-8, ASCII controls, double quotes and
 leading spaces. Preserve case, paths and extensions. Missing, duplicate
 or invalid map records leave timers and event registration independent.
 `ds_clock` shows the resolver status and the source of the cached name.
+
+## Read-only entity group
+
+The eight `entity_` records are selected independently on each Meta load.
+The common file and matching PE profile are still required. Missing,
+duplicate, extra, malformed or mismatched entity records disable only
+participant snapshots and manual lookup. Raw events, timers and late
+map names retain their own validation. Check `ds_entities` for the result.
+
+| Record | Order or check |
+| --- | --- |
+| `entity_root` | Server RVAs for consumer, owner and published list cells, primary vtable, MSVC locator and lookup helper. Require distinct aligned writable cells, read-only table and locator, CGameEntitySystem RTTI and executable helper. |
+| `entity_layout` | List offset, chunk shift, index mask, identity stride, instance offset, handle offset, instance backlink, designer pointer, flags and reject mask. The compiled reader accepts only its reviewed layout. |
+| `entity_victim`, `entity_attacker` | Distinct unique call sites. Signed displacements at +3 and +10 must resolve to the same configured consumer cell and helper. |
+| `entity_init` | Displacements at +18 and +25 identify the owner and consumer cells. |
+| `entity_publish` | Check the list displacement and the published list cell via the operand at +24. |
+| `entity_helper` | Require the unique helper body at its configured RVA and check list, shift, stride and handle operands. Never invoke the helper. |
+| `entity_name` | Confirm the instance backlink and designer pointer loads. |
+
+Operand positions above are decimal byte offsets. Each signature uses
+`server.dll` and the existing hex byte and wildcard syntax. A successful
+resolution does not establish that the current list is live. Each lookup
+checks the three root cells and the object's vtable twice. Review the
+[7052 evidence](ENTITIES.md#server-evidence) before porting. Recheck
+the lifecycle flags, full handle and descriptor offsets separately even
+if the signatures survive an update.
 
 ## Safety and diagnostics
 

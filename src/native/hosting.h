@@ -10,7 +10,8 @@ namespace hosting
     int Plugins(const char *text) noexcept;
     enum class Event : int { Tick, MapStart, MapEnd };
     int ServerEvent(Event kind, double delta = 0, const char *map = nullptr) noexcept;
-    int GameNotification(int kind, int fields, int victim, int attacker, const char *ability) noexcept;
+    int GameNotification(int kind, int fields, int victim, int attacker, const char *ability,
+                         const char *victimClass, const char *attackerClass) noexcept;
     bool Stop(Log log) noexcept;
     const char *Status() noexcept;
 }

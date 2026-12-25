@@ -38,6 +38,10 @@ internal static unsafe partial class Program
         api.Version = 4;
         Check(Init(&api) == 1);
         api.Version = 5;
+        Check(Init(&api) == 1);
+        api.Version = 7;
+        Check(Init(&api) == 1);
+        api.Version = 6;
         api.Size = 39;
         Check(Init(&api) == 1);
         api.Size = 40;

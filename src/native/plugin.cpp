@@ -19,6 +19,7 @@
 #include <engine2/ivengineserver2.h>
 #include <igameevents.h>
 #include "game_events.h"
+#include "entities.h"
 #include <type_traits>
 #include "version_gen.h"
 #include "hosting.h"
@@ -57,6 +58,8 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
     game_events::Bridge<IGameEventListener2, IGameEventManager2, IGameEvent, GameEventKeySymbol_t> events;
     IVEngineServer2 *engine = nullptr;
     PluginId pluginId{};
+    entities::Participants participants;
+    static int Deliver(int kind, int fields, int victim, int attacker, const char *ability);
     static bool ValidateEvent(IGameEvent *event);
     bool active = false, inMap = false, ended = false, warned = false, verified = false;
 
@@ -234,6 +237,8 @@ public:
             LogLine(line);
         }
     }
+    void PrintEntities() const;
+    void PrintEntity(const CCommand &args) const;
     void PrintClock();
     void PrintData() const;
     bool Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, bool late) override;
@@ -285,6 +290,48 @@ bool DotaSharp::ValidateEvent(IGameEvent *event)
 static void LogLine(const char *line) noexcept
 {
     META_CONPRINTF("[DotaSharp] %s\n", line);
+}
+
+int DotaSharp::Deliver(int kind, int fields, int victim, int attacker, const char *ability)
+{
+    entities::Snapshot killed, source;
+    if (kind == 1)
+    {
+        auto &p = g_DotaSharp.participants;
+        const auto &layout = g_DotaSharp.data.entities;
+        killed = p.Resolve((fields & 1) != 0, victim, p.victim, layout, gamedata::ReadMemory);
+        source = p.Resolve((fields & 2) != 0, attacker, p.attacker, layout, gamedata::ReadMemory);
+    }
+    return hosting::GameNotification(kind, fields, victim, attacker, ability, killed.ClassName(), source.ClassName());
+}
+
+void DotaSharp::PrintEntities() const
+{
+    META_CONPRINTF("[DotaSharp] entity resolver: %s\n",
+                   data.entityError.empty() ? "resolved" : data.entityError.c_str());
+    for (auto counts : {&participants.victim, &participants.attacker})
+    {
+        char line[512];
+        size_t used = std::snprintf(line, sizeof(line), "%s", counts == &participants.victim ? "victim" : "attacker");
+        for (size_t i = 0; i < counts->values.size() && used < sizeof(line); ++i)
+            used += std::snprintf(line + used, sizeof(line) - used, " %s=%llu", entities::labels[i], counts->values[i]);
+        LogLine(line);
+    }
+}
+
+void DotaSharp::PrintEntity(const CCommand &args) const
+{
+    if (args.ArgC() != 2) return LogLine("Usage: ds_entity <index>");
+    const char *arg = args.Arg(1);
+    const char *end = arg + std::strlen(arg);
+    int index;
+    auto parsed = std::from_chars(arg, end, index);
+    if (parsed.ec != std::errc{} || parsed.ptr != end) return LogLine("Usage: ds_entity <index>");
+    auto s = entities::Lookup(data.entities, index, gamedata::ReadMemory);
+    if (s.ClassName())
+        META_CONPRINTF("[DotaSharp] index=%d handle=0x%08X flags=0x%08X class=%s\n", index, s.handle, s.flags, s.name);
+    else
+        META_CONPRINTF("[DotaSharp] index=%d reason=%s\n", index, entities::labels[static_cast<unsigned>(s.reason)]);
 }
 
 void DotaSharp::PrintData() const
@@ -398,6 +445,10 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
         {"ds_version", "Print the DotaSharp version and commit.", Version},
         {"ds_gamedata", "List game data addresses and validation results.",
          [](const CCommandContext &, const CCommand &) { g_DotaSharp.PrintData(); }},
+        {"ds_entities", "Print entity resolver and kill participant counters.",
+         [](const CCommandContext &, const CCommand &) { g_DotaSharp.PrintEntities(); }},
+        {"ds_entity", "Inspect a current entity by index.",
+         [](const CCommandContext &, const CCommand &args) { g_DotaSharp.PrintEntity(args); }},
         {"ds_events", "Print game event registration and delivery diagnostics.",
          [](const CCommandContext &, const CCommand &) { g_DotaSharp.PrintEvents(); }},
         {"ds_clock", "Print GameFrame, level and simulation clock diagnostics.",
@@ -417,6 +468,7 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
         return false;
     mapName.clear();
     mapSource = "none";
+    participants = {};
     stats.Reset();
     PrintVersion();
     hosting::Start(LogLine, GetVersion(), plugin_console::Call);
@@ -440,7 +492,7 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
     engine = factory ? static_cast<IVEngineServer2 *>(factory(INTERFACEVERSION_VENGINESERVER, nullptr)) : nullptr;
     if (!engine && data.eventError.empty()) data.eventError = "server command queue unavailable";
     events.Initialize(data.eventError.empty() ? reinterpret_cast<IGameEventManager2 *>(data.events.object) : nullptr,
-                      ValidateEvent, hosting::GameNotification,
+                      ValidateEvent, Deliver,
                       [] { return GetCurrentThreadId() == plugin_console::mainThread; });
     active = true;
     if (data.eventError.empty()) events.Activate();

@@ -93,7 +93,7 @@ Names match `[A-Za-z_][A-Za-z0-9_]{0,62}` and are case insensitive. Use a
 plugin prefix. Duplicate names across commands and variables throw
 InvalidOperationException. Invalid names throw ArgumentException.
 
-Plugin commands and `ds_version`, `ds_ping`, `ds_dotnet`, `ds_clock`, `ds_events`, `ds_gamedata` and `ds_plugins`
+Plugin commands and `ds_version`, `ds_ping`, `ds_dotnet`, `ds_clock`, `ds_events`, `ds_entities`, `ds_entity`, `ds_gamedata` and `ds_plugins`
 share one caller check. DotaSharp parses the Windows process arguments at
 load and matches a whole `-dedicated` token case-insensitively. This avoids
 matching text inside paths or longer options. Parsing failure stops loading.
@@ -119,7 +119,7 @@ may retain values and help. Use the same type on reload.
 
 ## Server lifecycle and timers
 
-Use matching ABI 5 builds. Access `framework.Server` on the game thread.
+Use matching ABI 6 builds. Access `framework.Server` on the game thread.
 
 ```csharp
 var server = framework.Server;
@@ -161,7 +161,7 @@ match exactly once in the named code section. The initial vtable target
 must be the inspected function. On reload, DotaSharp also accepts the exact
 KHook trampoline recorded for that vtable if KHook confirms the same original.
 If verification fails, startup logs one `Timers suspended.` message with
-the reason. ABI 5, commands and level callbacks remain available. Timers
+the reason. ABI 6, commands and level callbacks remain available. Timers
 and next-frame callbacks cannot advance. Record that line and the game
 build, then defer timer checks until the binary has been reviewed.
 
@@ -189,7 +189,7 @@ baseline. `last_result` is the last Observe return value in seconds
 
 Use HelloPlugin and TestPlugin only. Repeat on local listen and dedicated
 servers. See [the launch settings](HANDOFF.md#status). Check `ds_dotnet`
-for ABI 5 and look for the map start and advancing clock messages.
+for ABI 6 and look for the map start and advancing clock messages.
 
 1. Run `ds_test_timers`. Expect `Timers PASS next=1 once=1 repeat=3` after
    about 1.5 simulation seconds. A start without a result while simulation
@@ -253,7 +253,7 @@ with HelloPlugin and `map dota`, repeat this cycle at least three times.
    `ds_hello Light` produce no DotaSharp output while unloaded.
 2. Run `meta load addons/dotasharp/bin/win64/dotasharp`. Check for one
    HelloPlugin load and no console name collision.
-3. Run those five commands again. Check for one response each, active ABI 5
+3. Run those commands again. Check for one response each, active ABI 6
    and a single HelloPlugin entry. Change `ds_greeting` to a different value,
    verify one change log and check the new greeting with `ds_hello Light`.
    Record whether the value survives the next cycle.
@@ -290,7 +290,7 @@ local game with `-insecure -console -dx11`, run `map dota` and wait for the map.
 
 ## Game events
 
-Use matching ABI 5 binaries. Subscribe on the main thread in Load.
+Use matching ABI 6 binaries. Subscribe on the main thread in Load.
 
 ```csharp
 IDisposable subscription = framework.Events.Subscribe<EntityKilled>(kill =>
@@ -317,12 +317,96 @@ pending calls in the current snapshot. Plugin management commands wait for
 the outermost dispatch. Ordinary Meta unload requested during delivery is
 retried through the engine command buffer. Avoid forced unload.
 
+## Read-only kill participants
+
+ABI 6 keeps `VictimIndex` and `AttackerIndex` and independently adds
+nullable `EntitySnapshot` values. Each snapshot contains only the observed
+index and copied designer class name. It is safe to retain as history.
+An index can be reused before the callback or after it returns. A
+snapshot cannot establish the previous occupant or a summon's owner.
+
+```csharp
+framework.Events.Subscribe<EntityKilled>(kill =>
+{
+    if (kill.Attacker is { } attacker &&
+        attacker.DesignerClassName.StartsWith("npc_dota_hero_", StringComparison.Ordinal))
+    {
+        // Use the copied name here. The victim may already be gone.
+        string victim = kill.Victim?.DesignerClassName ?? "unknown";
+        framework.Logger.Info($"{attacker.DesignerClassName} killed {victim}");
+    }
+});
+```
+
+`ds_entities` reports static resolver status and two rows of saturating
+counters. Each kill adds one outcome per role. Counters survive TestPlugin
+reload and map changes and reset on Meta load. `ds_entity <index>` takes
+a decimal index and samples the current occupant without changing counts.
+
+| Outcome | Meaning |
+| --- | --- |
+| ok | Both samples agreed and the copied name was valid. |
+| missing, range | Missing event key or index outside 0 through 32766. |
+| disabled, root | Unresolved entity group or inconsistent live system, list or table. |
+| read, chunk, empty | Unsafe or failed read, missing chunk or empty instance. |
+| handle, flags, backlink | Sentinel or wrong index, rejected lifecycle bits or mismatched identity. |
+| name, changed | Missing or invalid name, or the occupant changed during sampling. |
+
+## Milestone 10 slice 1 checks
+
+Use the framework, gamedata and TestPlugin from one ABI 6 build. Run
+the following sequence twice, once from the local listen server console
+and once from the local dedicated server console. Capture the console
+directly. The local console.log omits DotaSharp messages.
+
+1. Run `map dota`. Once simulation advances, run `ds_version`, `ds_dotnet`,
+   `ds_plugins list`, `ds_clock`, `ds_events` and `ds_entities`. Expect
+   ABI 6, TestPlugin loaded, map dota, all three registrations and
+   `[DotaSharp] entity resolver: resolved`. Record initial counts.
+2. Run `ds_entity -1` and `ds_entity 32767`. Both must report
+   `reason=range`. Run `ds_entity invalid` and expect usage help.
+   Run `ds_entity 0` to check a valid index (world or an explicit miss).
+   Manual reads must leave both counter rows unchanged.
+3. Run `ds_plugins reload TestPlugin` to reset its log limits. On listen,
+   have a known hero last-hit a creep. On dedicated, observe a known
+   bot hero killing a creep. Include creep-on-creep kills and summons
+   where possible. Record `kill #N` lines with `victim=index/class` and
+   `attacker=index/class`. Expect the first three kills and the first
+   three whose observed attacker starts with `npc_dota_hero_`. Overlap
+   uses one line tagged `hero #N`. Check actual unit classes against
+   independent server inspection. A miss shows `unknown`.
+4. Immediately run `ds_entity <index>` with the surviving hero's printed
+   index. Expect `index=N handle=0xHHHHHHHH flags=0xFFFFFFFF class=NAME`
+   where the hex digits are placeholders. Check the low 15 handle bits
+   equal N and the class matches. Repeat for the victim. It can already
+   be absent or replaced. If an index recurs after removal, compare the
+   full handles and verify the new occupant independently.
+5. After more than three kills of each kind, run `ds_test_events`,
+   `ds_events` and `ds_entities` again. During a quiet interval compare
+   deltas. Each role's outcome sum should equal the native kill count
+   delta, including misses. Managed and plugin kill deltas should match.
+   Record unexpected `root`, `flags` or `changed` counts. Verify
+   `ds_test_events throw` still gives one isolation PASS on the next kill.
+6. Repeat after `map dota`, then mid-match `meta unload dotasharp` and
+   `meta load addons/dotasharp/bin/win64/dotasharp`. Verify fresh
+   snapshots, `ds_clock` showing `source=CGlobalVars.mapname` after the
+   late start and `ds_test_timers` PASS.
+7. For isolation, use separate copies of the matching ABI 6 profile.
+   Omit only `entity_root` and reload mid-match. Expect a resolver error,
+   `ds_entity 0` reporting `disabled`, raw kill indices with unknown
+   names, continuing events, a recovered map name and passing timers.
+   Restore that line. Separately omit only `event_layout`, only
+   `signature GameFrame` or only `map_name`, reloading for each case.
+   Verify manual lookup of a known live unit still works. Without events
+   there is no kill trigger. Without GameFrame there is no advancing
+   clock or synthetic late start. Restore the original profile and reload.
+
 ## Milestone 8 checks
 
 Use the matching framework and TestPlugins artifacts on a local listen
 server and a local dedicated server. Capture the build and console output.
 
-1. Check `ds_dotnet` for ABI 5 and `ds_events` after map start. Expect a
+1. Check `ds_dotnet` for ABI 6 and `ds_events` after map start. Expect a
    resolved manager and three registrations. Change game state, cast an
    ability and cause kills. Check the first three logs of each type against
    the actual actions and record nulls. Compare `ds_test_events` totals
@@ -331,7 +415,7 @@ server and a local dedicated server. Capture the build and console output.
    exception. The last error is retained for diagnosis.
 2. Run `ds_test_events throw` and cause two kills. Expect one intentional
    exception and one Event isolation PASS. Counts must continue increasing
-   without per-kill logs after the first three.
+   without per-kill logs after both three-message limits are reached.
 3. Change map and recheck registration. Run `ds_plugins reload TestPlugin`
    twice. Expect context collection and fresh plugin totals. Framework
    counts persist. Unload TestPlugin and check that native counts continue

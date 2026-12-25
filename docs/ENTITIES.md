@@ -1,6 +1,7 @@
 # Milestone 10 — entities and schema
 
-Design only. The first release should answer one question during
+Slice 1 is implemented in ABI 6 and awaits live verification. Later
+slices remain design only. The first slice answers one question during
 `entity_killed`. Which designer class, if any, currently occupies each
 reported index? Return a copied answer or an explicit absence. Keep the
 original event and its nullable indices even if every lookup fails.
@@ -73,7 +74,31 @@ All RVAs here belong to the game's server.dll.
    The designer name, target name, C++ schema class and localized unit
    name are different concepts.
 
-### Proposed lookup and lifetime
+### Lifecycle flags on 7052
+
+The following server.dll instructions support the SDK interpretation of
+three bits in the identity flags at +0x30.
+
+- At 0x327C719 the construction path sets 0x400 before building the
+  instance and writing the instance and its backlink. It clears that
+  bit at 0x327C8BC and 0x327C95A. The caller around 0x327AB3B branches
+  on success before adding the instance to the database.
+- At 0x32865F7 the removal path tests bit 9 and sets it before adding
+  the identity to the queue at system+0xC40 (storage +0xC48).
+  The bulk path at 0x3286458 does the same. This supports 0x200 as
+  marked for deletion.
+- At 0x327E79B the queue drain sets 0x10 before removal callbacks.
+  Later it clears the instance and returns the identity to the list.
+  The release path at 0x328133D invalidates the low index bits and
+  the block at 0x32813EB clears flags and the designer pointer and
+  advances the serial by adding 0x8000 while preserving the low bits.
+
+The SDK's bit 0 invalid-handle adjustment could not be established from
+these paths. Reject this bit too. Never subtract from the observed serial.
+The combined reject mask is 0x611. The live frequency of these flags
+during kills remains unknown.
+
+### Lookup and lifetime
 
 Use bounded reads of the validated layout. The internal helper is a
 cross-check only. Avoid invoking unexported code or retaining engine
@@ -91,13 +116,8 @@ resolve the two nullable indices independently.
    then `identity = chunk + stride * (index & chunkMask)`. Reject null
    chunks, null instances, mismatched low bits, sentinel handles and a
    missing or mismatched instance-to-identity backlink.
-3. The SDK subtracts flag bit 0 from the serial in GetRefEHandle.
-   That correction and all flag meanings are **unverified** on 7052.
-   Conservatively skip invalid-handle, constructing, deleting and
-   marked-for-deletion records (SDK candidates 0x1, 0x400, 0x10 and
-   0x200). Do not synthesize a corrected serial. Verify the masks against
-   creation and removal code before enabling this path. An unresolved
-   victim during destruction is preferable to a wrong name.
+3. Reject the lifecycle flags above. An unresolved victim during
+   destruction is preferable to a wrong name.
 4. Copy a bounded, terminated, nonempty UTF-8 designer string. Reject
    malformed text and controls. Re-read the root, chunk, full handle,
    flags, instance, backlink and name pointer before publishing. Drop
@@ -109,8 +129,8 @@ resolve the two nullable indices independently.
    time. If that distinction matters, require an independently captured
    handle at the source. Never defer the first lookup to a timer.
 
-Proposed managed surface: keep the current EntityKilled constructor and
-indices. Add nullable, immutable `Victim` and `Attacker` snapshots of
+ABI 6 keeps the EntityKilled constructor and indices and adds
+nullable, immutable `Victim` and `Attacker` snapshots of
 type `EntitySnapshot` containing `Index` and `DesignerClassName`. One
 event occurrence still produces one notification. A retained snapshot
 describes the past. No native address, writable span or arbitrary field
@@ -250,9 +270,10 @@ client is available, leave replication pending. Multiplayer remains blocked.
 
 ## Proposed gamedata and failure boundaries
 
-These are proposed records only. Extend the parser with independent
-groups before adding any to the shipped file. Unknown records currently
-risk failing timer selection. Share the existing engine/server build key.
+The [shipped entity group](GAMEDATA.md#read-only-entity-group) implements
+the first slice. The table below describes the original design groups.
+The shipped profile combines lookup and identity geometry in `entity_layout`
+and uses six separate signatures. Schema and network records remain proposals.
 Require a separate schema PE pair only for schema work.
 
 | Group | Proposed data and checks |

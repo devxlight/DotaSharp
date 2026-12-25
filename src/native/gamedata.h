@@ -51,12 +51,23 @@ struct Events
     bool Accepts(Address event, const Reader &read) const;
 };
 
+struct Entities
+{
+    Address consumer = 0, owner = 0, list = 0, table = 0;
+    // The supported x64 layout is an ABI constraint. Reject different profiles.
+    static constexpr unsigned listOffset = 16, shift = 9, mask = 0x7fff, stride = 112;
+    static constexpr unsigned instance = 0, handle = 16, backlink = 16, designer = 32, flags = 48;
+    static constexpr unsigned reject = 0x611;
+};
+
 struct Result
 {
     std::map<std::string, Entry> entries;
     std::string error;
     Timers timers;
     Events events;
+    Entities entities;
+    std::string entityError = "unresolved";
     std::uint32_t mapNameOffset = 0;
     std::string mapNameError = "unresolved";
     std::string eventError = "unresolved";

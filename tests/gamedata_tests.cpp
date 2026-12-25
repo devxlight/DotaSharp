@@ -1,6 +1,9 @@
 #define NOMINMAX
 #include <windows.h>
 #include "gamedata.h"
+#include "entities.h"
+#include <fstream>
+#include <sstream>
 #include <cassert>
 #include <cstring>
 #include <initializer_list>
@@ -79,6 +82,115 @@ void TestMapName()
     assert(sample() == "dota");
 }
 
+void TestParticipants()
+{
+    using entities::Reason;
+    unsigned char memory[0x11000]{};
+    constexpr Entities layout{0x100, 0x108, 0x110, 0x180};
+    constexpr Address root = 0x200, list = root + 16, chunk = 0x1000;
+    constexpr Address instance = 0x500, text = 0x600;
+    auto put = [&](Address at, auto value) {
+        assert(at + sizeof(value) <= sizeof(memory));
+        std::memcpy(memory + at, &value, sizeof(value));
+    };
+    put(layout.consumer, root);
+    put(layout.owner, root);
+    put(layout.list, list);
+    put(root, layout.table);
+    constexpr char hero[] = "npc_dota_hero_axe";
+    std::memcpy(memory + text, hero, sizeof(hero));
+    Address identity = 0, unreadable = 0, mutate = 0;
+    auto setup = [&](unsigned index) {
+        put(list + 8 * (index >> 9), chunk);
+        identity = chunk + 112 * (index & 511);
+        put(identity, instance);
+        put(identity + 16, 0x40000000u | index);
+        put(identity + 32, text);
+        put(identity + 48, 0u);
+        put(instance + 16, identity);
+    };
+    Reader read = [&](Address a, void *target, size_t size) {
+        if (a == unreadable || size > sizeof(memory) || a > sizeof(memory) - size) return false;
+        std::memcpy(target, memory + a, size);
+        if (a == text && mutate) memory[mutate] ^= 1;
+        return true;
+    };
+    auto lookup = [&](int index = 7) { return entities::Lookup(layout, index, read); };
+    assert(lookup(-1).reason == Reason::Range && lookup(32767).reason == Reason::Range);
+    assert(entities::Lookup({}, 7, read).reason == Reason::Disabled);
+    assert(lookup().reason == Reason::Chunk);
+    for (unsigned index : {0u, 511u, 512u, 32766u, 7u})
+    {
+        setup(index);
+        auto result = lookup(index);
+        assert(result.reason == Reason::Ok && result.handle == (0x40000000u | index));
+        assert(!std::strcmp(result.ClassName(), "npc_dota_hero_axe"));
+    }
+    put(layout.owner, Address{0});
+    assert(lookup().reason == Reason::Root);
+    put(layout.owner, root);
+    put(layout.list, list + 8);
+    assert(lookup().reason == Reason::Root);
+    put(layout.list, list);
+    put(root, Address{0});
+    assert(lookup().reason == Reason::Root);
+    put(root, layout.table);
+    put(identity, Address{0});
+    assert(lookup().reason == Reason::Empty);
+    setup(7);
+    put(instance + 16, identity + 112);
+    assert(lookup().reason == Reason::Backlink);
+    setup(7);
+    for (unsigned mask : {1u, 0x10u, 0x200u, 0x400u})
+    {
+        put(identity + 48, mask);
+        assert(lookup().reason == Reason::Flags);
+    }
+    setup(7);
+    put(identity + 16, 8u);
+    assert(lookup().reason == Reason::Handle);
+    setup(32766);
+    put(identity + 16, 0xfffffffeu);
+    assert(lookup(32766).reason == Reason::Handle);
+    setup(7);
+    for (Address cell : {layout.consumer, list, identity, instance + 16, text + 2})
+    {
+        unreadable = cell;
+        assert(lookup().reason == Reason::Read);
+    }
+    unreadable = 0;
+    // Change the serial only, then other parts of the observation during the string copy.
+    for (Address cell : {identity + 18, identity + 32, identity + 48, instance + 16, list + 1, layout.owner})
+    {
+        mutate = cell;
+        auto stale = lookup();
+        assert(stale.reason == Reason::Changed && !stale.ClassName());
+        memory[cell] ^= 1;
+    }
+    mutate = 0;
+    entities::Participants p;
+    auto victim = p.Resolve(true, 7, p.victim, layout, read);
+    auto attacker = p.Resolve(false, 0, p.attacker, layout, read);
+    assert(victim.ClassName() && !attacker.ClassName());
+    assert(p.victim.values[0] == 1 && p.victim.values[1] == 0 && p.attacker.values[1] == 1);
+    p.victim.values[0] = UINT64_MAX;
+    p.victim.Record(Reason::Ok);
+    assert(p.victim.values[0] == UINT64_MAX);
+    put(identity + 32, Address{0});
+    assert(lookup().reason == Reason::Name);
+    put(identity + 32, text);
+    for (unsigned char c : {0, 10, 255})
+    {
+        memory[text] = c;
+        assert(lookup().reason == Reason::Name);
+    }
+    std::memset(memory + text, 'x', 256);
+    assert(lookup().reason == Reason::Name);
+    assert(!std::strcmp(victim.ClassName(), "npc_dota_hero_axe"));
+    put(list, UINTPTR_MAX - 7);
+    assert(lookup().reason == Reason::Read);
+}
+
 void TestEventResolver()
 {
     Module image = server;
@@ -151,7 +263,69 @@ event_signature server.dll 48 8D 0D ?? ?? ?? ?? 49 8B 04 38 45 8B 44 38 08 48 85
     std::memcpy(engineCode + 16, engineCode, 5);
     checkIsolation(map);
     engineCode[16] = 0;
-    const auto good = resolve(timers + events + map);
+    // Populate a small synthetic server with the shipped signature patterns.
+    image.code.size = 0x200;
+    type(0x620, 0x6A0, 0x350, ".?AVCGameEntitySystem@@");
+    std::ifstream input("gamedata/dota.gamedata");
+    assert(input);
+    std::string group = "entity_root 0x328 0x330 0x338 0x620 0x6A0 0x220\n";
+    std::map<std::string, unsigned> sites{
+        {"entity_victim",0x180}, {"entity_attacker",0x198}, {"entity_init",0x1B0},
+        {"entity_publish",0x1E0}, {"entity_helper",0x220}, {"entity_name",0x280}};
+    for (std::string line; std::getline(input, line);)
+    {
+        if (!line.starts_with("entity_") || line.starts_with("entity_root ")) continue;
+        group += line + "\n";
+        std::istringstream row(line);
+        std::string key, module, token;
+        row >> key >> module;
+        if (key == "entity_layout") continue;
+        unsigned at = sites.at(key);
+        while (row >> token)
+        {
+            assert(at < 0x300);
+            bytes[at++] = token == "??" ? 0 : static_cast<unsigned char>(std::stoul(token, nullptr, 16));
+        }
+    }
+    auto relative = [&](int operand, int target) { put(operand, target - operand - 4); };
+    for (int site : {0x180, 0x198})
+    {
+        relative(site + 3, 0x328);
+        relative(site + 10, 0x220);
+    }
+    relative(0x1B0 + 18, 0x330);
+    relative(0x1B0 + 25, 0x328);
+    relative(0x1E0 + 24, 0x338);
+    const auto all = timers + events + map;
+    auto isolated = [&](const std::string &entityRecords) {
+        auto result = resolve(all + entityRecords);
+        assert(!result.entityError.empty() && !result.entities.consumer);
+        assert(result.timers.target && result.events.Valid(read) && result.mapNameOffset == 0x60);
+    };
+    isolated("");
+    isolated(group + group);
+    isolated(group.substr(group.find("entity_layout")));
+    isolated(group + "entity_unknown bad");
+    auto malformed = group;
+    malformed.replace(malformed.find("0x611"), 5, "0x610");
+    isolated(malformed);
+    for (auto offset : {0x183, 0x1A2, 0x1C2, 0x1F8, 0x224, 0x287, 0x618, 0x6A0, 0x360})
+    {
+        bytes[offset] ^= 1;
+        isolated(group);
+        bytes[offset] ^= 1;
+    }
+    std::memcpy(bytes + 0x2A0, bytes + 0x180, 22);
+    isolated(group);
+    std::memset(bytes + 0x2A0, 0, 22);
+    for (const auto &other : {timers + events, timers + map, timers.substr(0, timers.find("frame_slot")) + events + map,
+                              all + "map_name bad\n", all + "event_site bad\n", all + "frame_slot bad\n"})
+    {
+        auto result = resolve(other + group);
+        assert(result.entityError.empty() && result.entities.consumer == image.base + 0x328);
+    }
+    const auto good = resolve(all + group);
+    assert(good.entityError.empty() && good.entities.table == image.base + 0x620);
     assert(good.mapNameError.empty() && good.mapNameOffset == 0x60);
     assert(good.error.empty() && good.eventError.empty() && good.timers.target);
     assert(good.events.Accepts(image.base + 0x320, read));
@@ -327,5 +501,6 @@ int main()
     TestImage();
     TestResolver();
     TestMapName();
+    TestParticipants();
     TestEventResolver();
 }

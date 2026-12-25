@@ -14,5 +14,12 @@ public abstract record GameEvent
 }
 
 public sealed record GameStateChanged : GameEvent;
-public sealed record EntityKilled(int? VictimIndex, int? AttackerIndex) : GameEvent;
+/// <summary>Copied occupant at observation time. An index can be reused.</summary>
+public sealed record EntitySnapshot(int Index, string DesignerClassName);
+
+public sealed record EntityKilled(int? VictimIndex, int? AttackerIndex) : GameEvent
+{
+    public EntitySnapshot? Victim { get; init; }
+    public EntitySnapshot? Attacker { get; init; }
+}
 public sealed record PlayerUsedAbility(string? AbilityName) : GameEvent;

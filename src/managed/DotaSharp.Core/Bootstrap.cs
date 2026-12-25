@@ -45,7 +45,7 @@ public static unsafe class Bootstrap
     {
         try
         {
-            if (api == null || api->Size < sizeof(NativeApi) || api->Version != 5 ||
+            if (api == null || api->Size < sizeof(NativeApi) || api->Version != 6 ||
                 api->Log == null || api->FrameworkVersion == null || api->VersionLength is 0 or > 128)
                 return Invalid;
             if (api->MainThreadId != Framework.GetCurrentThreadId())
@@ -105,18 +105,25 @@ public static unsafe class Bootstrap
     }
 
     [UnmanagedCallersOnly]
-    public static int GameNotification(int kind, int fields, int victim, int attacker, byte* ability)
+    public static int GameNotification(int kind, int fields, int victim, int attacker, byte* ability,
+                                       byte* victimClass, byte* attackerClass)
     {
         try
         {
             var session = current;
             if (session == null) return Inactive;
             if (!session.IsMainThread) return WrongThread;
+            if ((victimClass != null && (kind != 1 || (fields & 1) == 0)) ||
+                (attackerClass != null && (kind != 1 || (fields & 2) == 0))) return Invalid;
             GameEvent value = kind switch
             {
                 0 when fields == 0 && ability == null => new GameStateChanged(),
                 1 when (fields & ~3) == 0 && ability == null =>
-                    new EntityKilled((fields & 1) != 0 ? victim : null, (fields & 2) != 0 ? attacker : null),
+                    new EntityKilled((fields & 1) != 0 ? victim : null, (fields & 2) != 0 ? attacker : null)
+                    {
+                        Victim = victimClass == null ? null : new EntitySnapshot(victim, Marshal.PtrToStringUTF8((nint)victimClass)),
+                        Attacker = attackerClass == null ? null : new EntitySnapshot(attacker, Marshal.PtrToStringUTF8((nint)attackerClass))
+                    },
                 2 when fields == 0 => new PlayerUsedAbility(Marshal.PtrToStringUTF8((nint)ability)),
                 _ => null
             };

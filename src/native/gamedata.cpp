@@ -90,6 +90,7 @@ Result Pending(const char *error = "")
     Result result;
     result.error = error;
     result.eventError = error;
+    result.entityError = error;
     result.mapNameError = error;
     for (auto name : numbers) result.entries.try_emplace(name);
     for (auto name : signatures) result.entries.try_emplace(name);
@@ -115,7 +116,7 @@ bool Identifier(const std::string &name)
            name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == std::string::npos;
 }
 
-enum class Group { Timers, Events, Map };
+enum class Group { Timers, Events, Map, Entities };
 
 // Only the selected profile contributes entries. A duplicate key never overrides.
 std::string Select(std::string_view text, const Module &engine, const Module &server,
@@ -131,7 +132,8 @@ std::string Select(std::string_view text, const Module &engine, const Module &se
         Words w;
         for (std::string token; row >> token;) w.push_back(token);
         if (w.empty()) continue;
-        const auto owner = w[0].starts_with("event_") ? Group::Events :
+        const auto owner = w[0].starts_with("entity_") ? Group::Entities :
+                           w[0].starts_with("event_") ? Group::Events :
                            w[0].starts_with("map_") ? Group::Map : Group::Timers;
         if (version && profile && w[0] != "build" && owner != group) continue;
         for (unsigned char c : line)
@@ -162,6 +164,13 @@ std::string Select(std::string_view text, const Module &engine, const Module &se
         {
             if (w[0] != "map_name" || !records.emplace("map_name", std::move(w)).second)
                 return "duplicate or unknown map record";
+            continue;
+        }
+        if (group == Group::Entities)
+        {
+            auto key = w.front();
+            if (records.size() >= 8 || !records.emplace(key, std::move(w)).second)
+                return "duplicate or extra entity record";
             continue;
         }
         if (group == Group::Events)
@@ -319,6 +328,80 @@ bool TableType(const Module &m, Address table, const char *name, const Reader &r
            read(m.base + col[3] + 16, type, length) && !std::strcmp(type, name);
 }
 
+std::string ResolveEntities(std::string_view text, const Module &engine, Code &code,
+                            const Reader &read, Result &out)
+{
+    const auto &m = code.module;
+    Records records;
+    auto error = Select(text, engine, m, records, out, Group::Entities);
+    if (!error.empty()) return error;
+    const auto &layout = records["entity_layout"];
+    using E = Entities;
+    constexpr unsigned supported[]{E::listOffset, E::shift, E::mask, E::stride, E::instance,
+                                   E::handle, E::backlink, E::designer, E::flags, E::reject};
+    if (layout.size() != std::size(supported) + 1) return "missing or invalid entity_layout";
+    for (size_t i = 0; i < std::size(supported); ++i)
+    {
+        std::uint32_t value;
+        if (!Hex(layout[i + 1], value) || value != supported[i]) return "unsupported entity_layout";
+    }
+    const auto &root = records["entity_root"];
+    std::uint32_t rva[6];
+    if (root.size() != 7) return "missing or invalid entity_root";
+    for (int i = 0; i < 6; ++i)
+        if (!Hex(root[i + 1], rva[i]) || (i < 5 && rva[i] % 8)) return "invalid entity RVA";
+    for (int i = 0; i < 3; ++i)
+        if (!m.data.Contains(rva[i], 8)) return "entity cell outside server data";
+    if (rva[0] == rva[1] || rva[0] == rva[2] || rva[1] == rva[2] ||
+        rva[3] < 8 || !m.constants.Contains(rva[3] - 8, 16) ||
+        !m.constants.Contains(rva[4], 24) || !m.code.Contains(rva[5], 1))
+        return "invalid entity root layout";
+    Entities e{m.base + rva[0], m.base + rva[1], m.base + rva[2], m.base + rva[3]};
+    if (!PointsTo(read, e.table - 8, m.base + rva[4]) ||
+        !TableType(m, e.table, ".?AVCGameEntitySystem@@", read)) return "entity RTTI mismatch";
+
+    struct Site { const char *name; size_t length; };
+    constexpr Site sites[]{{"entity_victim",22}, {"entity_attacker",22}, {"entity_init",43},
+                           {"entity_publish",28}, {"entity_helper",86}, {"entity_name",19}};
+    Address victimSite = 0;
+    for (const auto &[name, length] : sites)
+    {
+        auto &w = records[name];
+        if (w.size() != length + 2 || w[1] != "server.dll")
+            return std::string(name) + " missing or invalid";
+        w.insert(w.begin(), "signature");
+        Entry match;
+        Scan(w, code, read, match);
+        if (!match.error.empty()) return std::string(name) + " " + match.error;
+        const auto start = match.address - m.base;
+        const auto *bytes = code.bytes.data() + (start - m.code.rva);
+        auto points = [&](unsigned pos, unsigned index) {
+            std::int32_t disp;
+            std::memcpy(&disp, bytes + pos, sizeof(disp));
+            return std::int64_t(start) + pos + 4 + disp == rva[index];
+        };
+        std::string_view key(name);
+        if (key == "entity_victim" || key == "entity_attacker")
+        {
+            if (victimSite == match.address || std::memcmp(bytes, "\x48\x8B\x0D", 3) ||
+                bytes[9] != 0xE8 || !points(3, 0) || !points(10, 5))
+                return "entity consumer mismatch";
+            victimSite = match.address;
+        }
+        else if (key == "entity_init" && (!points(18, 1) || !points(25, 0)))
+            return "entity initialization mismatch";
+        else if (key == "entity_publish" && (bytes[3] != E::listOffset || !points(24, 2)))
+            return "entity list mismatch";
+        else if (key == "entity_helper" && (start != rva[5] || bytes[3] != E::listOffset ||
+                 bytes[16] != E::shift || bytes[44] != E::stride || bytes[52] != E::handle))
+            return "entity helper mismatch";
+        else if (key == "entity_name" && (bytes[3] != E::backlink || bytes[7] != E::designer))
+            return "entity name mismatch";
+    }
+    out.entities = e;
+    return {};
+}
+
 std::string ResolveMapName(std::string_view text, Code &engine, const Module &server,
                            const Reader &read, Result &out)
 {
@@ -448,6 +531,7 @@ Result Resolve(std::string_view text, const Module &engine, const Module &server
     Result out = Pending();
     Records records;
     Code engineCode{engine}, serverCode{server};
+    out.entityError = ResolveEntities(text, engine, serverCode, read, out);
     out.mapNameError = ResolveMapName(text, engineCode, server, read, out);
     out.eventError = ResolveEvents(text, engine, serverCode, read, out);
     out.error = Select(text, engine, server, records, out);

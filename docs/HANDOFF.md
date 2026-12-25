@@ -25,9 +25,21 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
-- Milestone 10 is at the [offline design stage](ENTITIES.md). Start with
-  read-only designer class names for the two `entity_killed` indices.
-  No entity code or new gamedata records have been installed or implemented.
+- Milestone 10 slice 1 is implemented in ABI 6 and awaits game verification.
+  `EntityKilled` keeps both raw indices and adds optional copied designer
+  names. Use `ds_entities` and `ds_entity <index>` for the
+  [listen and dedicated checks](PLUGINS.md#milestone-10-slice-1-checks).
+  No schema access, persistent references, enumeration or writes.
+  The local managed ABI and plugin tests passed. Windows CI runs the
+  synthetic native tests. Dota was not launched. The installed ABI 5
+  files and saved gamedata variants predate this change.
+- All six entity signatures matched once on 7052. The two event sites
+  resolve to server.dll+0x60B5788 and helper +0x228E6B0. The initialization
+  and list publication operands corroborate the other cells. See
+  [flag evidence](ENTITIES.md#lifecycle-flags-on-7052). Reject mask
+  0x611 includes bit 0 as a precaution. Its SDK serial correction is
+  unverified. Confirm live root agreement, kill-time availability,
+  correct names, failure isolation and bounded logs in both modes.
 - The user reports that the Game Coordinator requests build 7056 while
   the local game runs 7052. The offline evidence applies only to 7052.
   See [the record-by-record port estimate](ENTITIES.md#porting-to-7056).

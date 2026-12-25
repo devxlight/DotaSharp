@@ -25,3 +25,14 @@ event_signature server.dll 48 8D 0D ?? ?? ?? ?? 49 8B 04 38 45 8B 44 38 08 48 85
 
 # Optional CGlobalVars map pointer offset, getter RVA, disp8 position and engine code
 map_name 0x60 0xA0CE0 0x19 engine2.dll 48 83 EC 28 48 8B 0D ?? ?? ?? ?? 48 85 C9 74 0F 48 8B 01 FF 50 38 48 8B 40 ?? 48 83 C4 28 C3
+
+# Read-only entity lookup. Consumer, owner, list cells, primary vtable, locator, helper.
+entity_root 0x60B5788 0x63AA680 0x5C1B720 0x4986FA0 0x51F6DB8 0x228E6B0
+# List offset, shift, index mask, stride, instance, handle, backlink, designer, flags, reject mask
+entity_layout 0x10 0x9 0x7FFF 0x70 0x0 0x10 0x10 0x20 0x30 0x611
+entity_victim server.dll 48 8B 0D ?? ?? ?? ?? 8B D0 E8 ?? ?? ?? ?? 49 8B 0E BA 0D 00 00 00
+entity_attacker server.dll 48 8B 0D ?? ?? ?? ?? 8B D0 E8 ?? ?? ?? ?? 49 8B 0E BA 0E 00 00 00
+entity_init server.dll 48 8D 15 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 48 8B 1D ?? ?? ?? ?? 48 89 1D ?? ?? ?? ?? 4C 63 B3 C0 0B 00 00 44 3B B3 D0 0B 00 00
+entity_publish server.dll 48 8D 43 10 45 33 FF 48 89 1D ?? ?? ?? ?? 48 85 DB 49 0F 44 C7 48 89 05 ?? ?? ?? ??
+entity_helper server.dll 4C 8D 49 10 81 FA FE 7F 00 00 77 47 8B CA C1 F9 09 83 F9 3F 77 3D 48 63 C1 4D 8B 04 C1 4D 85 C0 74 31 8B C2 25 FF 01 00 00 48 6B C0 70 49 03 C0 74 21 8B 40 10 25 FF 7F 00 00 3B C2 75 15 48 63 C1 81 E2 FF 01 00 00 48 6B CA 70 49 03 0C C1 48 8B 01 C3 33 C0 C3
+entity_name server.dll 48 8B 49 10 48 8B 41 20 48 85 C0 48 0F 45 D0 48 8B 41 18
