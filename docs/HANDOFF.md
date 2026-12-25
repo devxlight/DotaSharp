@@ -25,11 +25,15 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
-- Milestone 8 investigation is complete. See [EVENTS.md](EVENTS.md) for
-  the build 7052 offline evidence and proposed design. Implementation and
-  live verification on listen and dedicated servers remain pending.
-- Milestone 9's first slice is verified locally. Milestone 8 (game events)
-  is next. The user reported the following results for `a6348c5`, build 7052.
+- Milestone 8 is implemented in ABI 5 and awaits game verification.
+  [EVENTS.md](EVENTS.md) records the offline build 7052 checks. The local
+  managed API, ABI and plugin tests passed. Native compilation and fake
+  tests run in Windows CI. No game files changed and Dota was not launched.
+  Next, follow [the event checks](PLUGINS.md#milestone-8-checks) on both
+  server modes. Record registration, payloads, counts, exception isolation,
+  map transitions and reload behavior. Do not infer live delivery from CI.
+- Milestone 9's first slice is verified locally. The user reported the
+  following results for `a6348c5`, build 7052.
   - On the local listen server, every `ds_gamedata` entry resolved and
     `ds_test_timers` passed. One Meta unload/load cycle with an armed probe
     retained the same `slot_20_target`. No probe output appeared and timers
@@ -274,7 +278,7 @@ Use KHook's numeric index overload only. Resolve the module from the vtable
 because the dump contains two server.dll modules. Require server.dll x64,
 TimeDateStamp 0x6B2C2738, SizeOfImage 0x6CFC000 and slot 20 initially at
 module base + 0x23D0330. See the reload case below. A failed check logs
-one suspension reason and leaves ABI 4 loaded. Never fall back to slot 19.
+one suspension reason and leaves the managed host loaded. Never fall back to slot 19.
 Reinspect after updates.
 Native tests cover profile selection, resolution and callback registration.
 

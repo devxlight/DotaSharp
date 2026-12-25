@@ -89,6 +89,7 @@ Result Pending(const char *error = "")
 {
     Result result;
     result.error = error;
+    result.eventError = error;
     for (auto name : numbers) result.entries.try_emplace(name);
     for (auto name : signatures) result.entries.try_emplace(name);
     return result;
@@ -115,11 +116,9 @@ bool Identifier(const std::string &name)
 
 // Only the selected profile contributes entries. A duplicate key never overrides.
 std::string Select(std::string_view text, const Module &engine, const Module &server,
-                   Records &records, Result &out)
+                   Records &records, Result &out, bool events = false)
 {
     if (text.empty() || text.size() > MaxFile) return "empty or oversized game data";
-    for (unsigned char c : text)
-        if ((c < 32 && c != '\t' && c != '\n' && c != '\r') || c > 126) return "non-ASCII game data";
 
     std::istringstream input{std::string(text)};
     bool version = false, profile = false, active = false, matched = false;
@@ -128,7 +127,11 @@ std::string Select(std::string_view text, const Module &engine, const Module &se
         std::istringstream row(line);
         Words w;
         for (std::string token; row >> token;) w.push_back(token);
-        if (w.empty() || w.front()[0] == '#') continue;
+        if (w.empty()) continue;
+        if (version && profile && w[0] != "build" && w[0].starts_with("event_") != events) continue;
+        for (unsigned char c : line)
+            if ((c < 32 && c != '\t' && c != '\r') || c > 126) return "non-ASCII game data";
+        if (w.front()[0] == '#') continue;
         if (!version)
         {
             if (w != Words{"dotasharp", "1"}) return "invalid game data version";
@@ -150,6 +153,13 @@ std::string Select(std::string_view text, const Module &engine, const Module &se
         }
         if (!profile) return "entry outside game data profile";
         if (!active) continue;
+        if (events)
+        {
+            auto key = w.front();
+            if (records.size() >= 4 || !records.emplace(key, std::move(w)).second)
+                return "duplicate or extra event entry";
+            continue;
+        }
         const bool signature = w[0] == "signature";
         if (signature && w.size() < 2) return "unnamed signature";
         const std::string name = w[signature ? 1 : 0];
@@ -278,17 +288,108 @@ void CheckOperand(const std::string &name, const Words &record, const Records &r
         else if (*bytes != entry.value) entry.error = "field displacement mismatch";
     }
 }
+
+bool PointsTo(const Reader &read, Address cell, Address expected)
+{
+    Address value;
+    return read(cell, &value, sizeof(value)) && value == expected;
+}
+
+bool TableType(const Module &m, Address table, const char *name, const Reader &read)
+{
+    Address locator;
+    std::uint32_t col[6];
+    char type[64]{};
+    const auto length = std::strlen(name) + 1;
+    return read(table - 8, &locator, 8) && locator >= m.base &&
+           m.constants.Contains(locator - m.base, sizeof(col)) &&
+           read(locator, col, sizeof(col)) && col[0] == 1 && !col[1] && !col[2] &&
+           col[5] == locator - m.base && m.data.Contains(col[3], 16 + length) &&
+           read(m.base + col[3] + 16, type, length) && !std::strcmp(type, name);
+}
+
+std::string ResolveEvents(std::string_view text, const Module &engine, Code &code,
+                          const Reader &read, Result &out)
+{
+    const auto &m = code.module;
+    Records records;
+    auto error = Select(text, engine, m, records, out, true);
+    if (!error.empty()) return error;
+    auto parse = [&](const char *key, std::span<std::uint32_t> values) {
+        auto &w = records[key];
+        if (w.size() != values.size() + 1) return false;
+        for (size_t i = 0; i < values.size(); ++i)
+            if (!Hex(w[i + 1], values[i])) return false;
+        return true;
+    };
+    std::uint32_t layout[4], methods[7], site[3];
+    if (!parse("event_layout", layout) || !parse("event_methods", methods) ||
+        !parse("event_site", site)) return "missing or invalid event layout, methods or site";
+    auto words = records["event_signature"];
+    if (words.size() != 35 || words[1] != "server.dll" || site[1] != 3 || site[2] != 26)
+        return "invalid event signature or operands";
+    words.insert(words.begin(), "signature");
+    Entry match;
+    Scan(words, code, read, match);
+    if (!match.error.empty()) return match.error;
+    if (match.address != m.base + site[0] || !m.code.Contains(site[0], 33))
+        return "event signature site mismatch";
+    const auto *bytes = code.bytes.data() + (site[0] - m.code.rva);
+    if (std::memcmp(bytes, "\x48\x8d\x0d", 3) ||
+        std::memcmp(bytes + 23, "\x48\x8b\x05", 3) ||
+        std::memcmp(bytes + 30, "\xff\x50\x08", 3)) return "unexpected event instructions";
+    for (auto position : {site[1], site[2]})
+    {
+        std::int32_t displacement;
+        std::memcpy(&displacement, bytes + position, 4);
+        if (std::int64_t(site[0]) + position + 4 + displacement != layout[0])
+            return "event object RIP mismatch";
+    }
+    for (auto rva : layout)
+        if (rva % 8) return "unaligned event layout";
+    if (!m.data.Contains(layout[0], 8) || !m.data.Contains(layout[1], 8) ||
+        layout[2] < 8 || layout[3] < 8 || !m.constants.Contains(layout[2] - 8, 17 * 8) ||
+        !m.constants.Contains(layout[3] - 8, 35 * 8)) return "event layout outside server sections";
+    Events e{m.base + layout[0], m.base + layout[1], m.base + layout[2], m.base + layout[3]};
+    for (int i = 0; i < 7; ++i)
+    {
+        if (!m.code.Contains(methods[i], 1)) return "event method outside code";
+        e.methods[i] = m.base + methods[i];
+    }
+    if (!TableType(m, e.managerTable, ".?AVCGameEventManager@@", read) ||
+        !TableType(m, e.eventTable, ".?AVCGameEvent@@", read)) return "event RTTI mismatch";
+    if (!e.Valid(read)) return "event singleton or method mismatch";
+    out.events = e;
+    return {};
+}
 } // namespace
+
+bool Events::Valid(const Reader &read) const
+{
+    if (!object || !PointsTo(read, pointer, object) || !PointsTo(read, object, managerTable))
+        return false;
+    constexpr int slots[]{3, 4, 5, 1, 7, 10, 31};
+    for (int i = 0; i < 7; ++i)
+        if (!PointsTo(read, (i < 3 ? managerTable : eventTable) + slots[i] * 8, methods[i]))
+            return false;
+    return true;
+}
+
+bool Events::Accepts(Address event, const Reader &read) const
+{
+    return event && Valid(read) && PointsTo(read, event, eventTable);
+}
 
 Result Resolve(std::string_view text, const Module &engine, const Module &server,
                Address table, const Reader &read)
 {
     Result out = Pending();
     Records records;
+    Code engineCode{engine}, serverCode{server};
+    out.eventError = ResolveEvents(text, engine, serverCode, read, out);
     out.error = Select(text, engine, server, records, out);
     if (!out.error.empty()) return out;
 
-    Code engineCode{engine}, serverCode{server};
     for (auto &[name, entry] : out.entries)
     {
         if (!entry.error.empty()) continue;

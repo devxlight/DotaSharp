@@ -41,7 +41,7 @@ internal static unsafe partial class Program
             string bad = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "Bad")).FullName, "Bad.dll");
             File.WriteAllText(bad, "invalid");
             byte version = 49;
-            Api api = new() { Version = 4, Size = 40, Log = &Log, Console = Bridge, MainThreadId = Framework.GetCurrentThreadId(),
+            Api api = new() { Version = 5, Size = 40, Log = &Log, Console = Bridge, MainThreadId = Framework.GetCurrentThreadId(),
                               FrameworkVersion = &version, VersionLength = 1 };
             Lines.Clear();
             Check(Init(&api) == 0);
@@ -85,6 +85,33 @@ internal static unsafe partial class Program
             foreach (string name in new[] { "TestPlugin", "ThrowingPlugin" })
                 Install("testplugins/addons/dotasharp/plugins/" + name, name, name);
             Command("load TestPlugin", "Loaded TestPlugin");
+            fixed (byte* key = "ds_test_events\0"u8, arm = "throw\0"u8)
+            {
+                byte** args = stackalloc byte*[2] { key, arm };
+                notify(key, -1, 2, args);
+                Check(SendEvent(1, 3, 5, 6, null) == 5);
+                for (int i = 0; i < 20; ++i) Check(SendEvent(1, 3, 5, 6, null) == 0);
+                Check(Lines.Count(line => line.Contains("kill #")) == 3);
+                Check(Lines.Count(line => line.Contains("Event isolation PASS")) == 1);
+                notify(key, -1, 1, args);
+                Check(Lines.Any(line => line.Contains("kills=21")));
+            }
+            Lines.Clear();
+            bool deferred = false;
+            using (Bootstrap.Services.Events.Subscribe<GameStateChanged>(_ =>
+            {
+                fixed (byte* text = "reload TestPlugin"u8)
+                    Check(Plugins(text, 17) == 0);
+                deferred = !Lines.Any(line => line.Contains("Loaded TestPlugin"));
+            }))
+            {
+                Check(SendEvent(0, 0, 0, 0, null) == 0 && deferred);
+                Check(Lines.Any(line => line.Contains("TestPlugin load context collected")));
+                Check(Lines.Count(line => line.Contains("state #1")) == 1);
+            }
+            Lines.Clear();
+            Check(SendEvent(0, 0, 0, 0, null) == 0);
+            Check(Lines.Count(line => line.Contains("state #1")) == 1);
             Command("load ThrowingPlugin", "Intentional failure", "context collected");
             Check(!Values.ContainsKey("ds_test_throw"));
             Values.Add("sv_cheats", "1");

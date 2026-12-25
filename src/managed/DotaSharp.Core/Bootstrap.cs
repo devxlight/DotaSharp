@@ -45,7 +45,7 @@ public static unsafe class Bootstrap
     {
         try
         {
-            if (api == null || api->Size < sizeof(NativeApi) || api->Version != 4 ||
+            if (api == null || api->Size < sizeof(NativeApi) || api->Version != 5 ||
                 api->Log == null || api->FrameworkVersion == null || api->VersionLength is 0 or > 128)
                 return Invalid;
             if (api->MainThreadId != Framework.GetCurrentThreadId())
@@ -96,6 +96,32 @@ public static unsafe class Bootstrap
                 default: return Invalid;
             }
             return 0;
+        }
+        catch (Exception error)
+        {
+            Report(null, error);
+            return Failed;
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    public static int GameNotification(int kind, int fields, int victim, int attacker, byte* ability)
+    {
+        try
+        {
+            var session = current;
+            if (session == null) return Inactive;
+            if (!session.IsMainThread) return WrongThread;
+            GameEvent value = kind switch
+            {
+                0 when fields == 0 && ability == null => new GameStateChanged(),
+                1 when (fields & ~3) == 0 && ability == null =>
+                    new EntityKilled((fields & 1) != 0 ? victim : null, (fields & 2) != 0 ? attacker : null),
+                2 when fields == 0 => new PlayerUsedAbility(Marshal.PtrToStringUTF8((nint)ability)),
+                _ => null
+            };
+            if (value == null) return Invalid;
+            return session.Bus.Publish(value) ? 0 : 5;
         }
         catch (Exception error)
         {
@@ -159,6 +185,7 @@ public static unsafe class Bootstrap
                 return Inactive;
             if (!session.IsMainThread)
                 return WrongThread;
+            if (session.Bus.Dispatching) return Inactive;
             plugins.Shutdown();
             plugins = null;
             session.Close();

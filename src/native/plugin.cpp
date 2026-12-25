@@ -15,9 +15,20 @@
 #include <ISmmPlugin.h>
 #include <engine2/isource2server.h>
 #include <icvar.h>
+#include <engine2/ivengineserver2.h>
+#include <igameevents.h>
+#include "game_events.h"
+#include <type_traits>
 #include "version_gen.h"
 #include "hosting.h"
 #include "console.h"
+
+using EventKey = const GameEventKeySymbol_t &;
+static_assert(sizeof(GameEventKeySymbol_t) == 16);
+static_assert(std::is_same_v<decltype(&IGameEvent::GetName), const char *(IGameEvent::*)() const>);
+static_assert(std::is_same_v<decltype(&IGameEvent::HasKey), bool (IGameEvent::*)(EventKey)>);
+static_assert(std::is_same_v<decltype(&IGameEvent::GetInt), int (IGameEvent::*)(EventKey, int)>);
+static_assert(std::is_same_v<decltype(&IGameEvent::GetString), const char *(IGameEvent::*)(EventKey, const char *)>);
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
@@ -40,6 +51,10 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
     ClockDiagnostics stats;
     gamedata::Result data;
     SimulationClock clock;
+    game_events::Bridge<IGameEventListener2, IGameEventManager2, IGameEvent, GameEventKeySymbol_t> events;
+    IVEngineServer2 *engine = nullptr;
+    PluginId pluginId{};
+    static bool ValidateEvent(IGameEvent *event);
     bool active = false, inMap = false, ended = false, warned = false, verified = false;
 
     static std::uintptr_t ReadTarget(std::uintptr_t table, std::uint32_t slot)
@@ -104,6 +119,7 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
 
     void StartMap(const char *name)
     {
+        events.Activate();
         inMap = true;
         ended = warned = verified = false;
         clock = {};
@@ -120,6 +136,7 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
     {
         stats.levelShutdown.fetch_add(1, std::memory_order_relaxed);
         if (GetCurrentThreadId() != plugin_console::mainThread || !active) return;
+        events.Stop();
         ended = true;
         if (inMap) hosting::ServerEvent(hosting::Event::MapEnd);
         inMap = false;
@@ -192,13 +209,39 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
     }
 
 public:
+    void PrintEvents()
+    {
+        events.Refresh();
+        if (data.eventError.empty()) LogLine("event resolver: resolved");
+        else LogLine(("event resolver disabled: " + data.eventError).c_str());
+        if (events.fault) LogLine(events.fault);
+        for (auto &s : events.status)
+        {
+            char line[256];
+            std::snprintf(line, sizeof(line), "%s registered=%d native=%llu managed=%llu last_error=%s",
+                          s.name, s.registered, s.received, s.delivered, s.error ? s.error : "none");
+            LogLine(line);
+        }
+    }
     void PrintClock();
     void PrintData() const;
     bool Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, bool late) override;
-    bool Unload(char *, size_t) override
+    bool Unload(char *error, size_t maxlen) override
     {
+        if (GetCurrentThreadId() != plugin_console::mainThread) return false;
+        if (!events.PrepareUnload([&] {
+                if (!engine) return;
+                char command[64];
+                std::snprintf(command, sizeof(command), "meta unload %d\n", int(pluginId));
+                engine->ServerCommand(command);
+            }))
+        {
+            if (error) std::snprintf(error, maxlen, "%s", events.Busy() ?
+                "Deferred unload during game event" : "Cannot confirm game event listener removal");
+            return false;
+        }
         active = false;
-        if (!hosting::Stop(LogLine)) { active = true; return false; }
+        if (!hosting::Stop(LogLine)) { active = true; if (!ended) events.Activate(); return false; }
         // Destroy the callback synchronously while this load's KHook service is alive.
         frame.Detach();
         frameTable = 0;
@@ -219,6 +262,14 @@ public:
 
 DotaSharp g_DotaSharp;
 PLUGIN_EXPOSE(DotaSharp, g_DotaSharp);
+
+bool DotaSharp::ValidateEvent(IGameEvent *event)
+{
+    const auto &layout = g_DotaSharp.data.events;
+    if (GetCurrentThreadId() != plugin_console::mainThread) return false;
+    return event ? layout.Accepts(reinterpret_cast<std::uintptr_t>(event), gamedata::ReadMemory)
+                 : layout.Valid(gamedata::ReadMemory);
+}
 
 static void LogLine(const char *line) noexcept
 {
@@ -334,6 +385,8 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
         {"ds_version", "Print the DotaSharp version and commit.", Version},
         {"ds_gamedata", "List game data addresses and validation results.",
          [](const CCommandContext &, const CCommand &) { g_DotaSharp.PrintData(); }},
+        {"ds_events", "Print game event registration and delivery diagnostics.",
+         [](const CCommandContext &, const CCommand &) { g_DotaSharp.PrintEvents(); }},
         {"ds_clock", "Print GameFrame, level and simulation clock diagnostics.",
          [](const CCommandContext &, const CCommand &) { g_DotaSharp.PrintClock(); }},
     };
@@ -367,6 +420,15 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
     for (const auto &[name, entry] : data.entries)
         if (entry.independent && !entry.error.empty())
             META_CONPRINTF("[DotaSharp] Signature %s disabled. %s.\n", name.c_str(), entry.error.c_str());
+    pluginId = id;
+    auto factory = ismm->GetEngineFactory(false);
+    engine = factory ? static_cast<IVEngineServer2 *>(factory(INTERFACEVERSION_VENGINESERVER, nullptr)) : nullptr;
+    if (!engine && data.eventError.empty()) data.eventError = "server command queue unavailable";
+    events.Initialize(data.eventError.empty() ? reinterpret_cast<IGameEventManager2 *>(data.events.object) : nullptr,
+                      ValidateEvent, hosting::GameNotification,
+                      [] { return GetCurrentThreadId() == plugin_console::mainThread; });
     active = true;
+    if (data.eventError.empty()) events.Activate();
+    else META_CONPRINTF("[DotaSharp] Events disabled: %s\n", data.eventError.c_str());
     return true;
 }

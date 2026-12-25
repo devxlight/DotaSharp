@@ -34,6 +34,75 @@ std::string Change(std::string from, std::string to)
     return std::string(profile).replace(pos, from.size(), to);
 }
 
+void TestEventResolver()
+{
+    Module image = server;
+    image.size = 0x900;
+    image.constants = {0x400, 0x400};
+    image.data = {0x300, 0x100};
+    const Address vtable = image.base + 0x400;
+    unsigned char bytes[0x900]{};
+    auto put = [&](unsigned at, auto value) { std::memcpy(bytes + at, &value, sizeof(value)); };
+    unsigned char frame[]{0x55, 0x48, 0x90};
+    unsigned char globals[]{0xAF, 0xCB, 1, 0, 0, 12, 4, 16};
+    unsigned char fallback[]{0xB7, 0xEB, 1, 0, 0};
+    unsigned char site[]{0x48,0x8D,0x0D,0,0,0,0,0x49,0x8B,4,0x38,0x45,0x8B,0x44,0x38,8,
+                         0x48,0x85,0xC0,0x48,0x0F,0x45,0xD0,0x48,0x8B,5,0,0,0,0,0xFF,0x50,8};
+    std::memcpy(bytes + 0x110, frame, sizeof(frame));
+    std::memcpy(bytes + 0x130, globals, sizeof(globals));
+    std::memcpy(bytes + 0x150, fallback, sizeof(fallback));
+    std::memcpy(bytes + 0x15F, site, sizeof(site));
+    put(0x162, 0x310 - 0x166);
+    put(0x179, 0x310 - 0x17D);
+    put(0x310, image.base + 0x440);
+    put(0x318, image.base + 0x310);
+    put(0x320, image.base + 0x500);
+    auto type = [&](unsigned tableRva, unsigned locator, unsigned descriptor, const char *name) {
+        put(tableRva - 8, image.base + locator);
+        put(locator, 1);
+        put(locator + 12, descriptor);
+        put(locator + 20, locator);
+        std::memcpy(bytes + descriptor + 16, name, std::strlen(name) + 1);
+    };
+    type(0x440, 0x660, 0x380, ".?AVCGameEventManager@@");
+    type(0x500, 0x680, 0x3C0, ".?AVCGameEvent@@");
+    for (auto slot : {3, 4, 5}) put(0x440 + slot * 8, image.base + 0x120);
+    for (auto slot : {1, 7, 10, 31}) put(0x500 + slot * 8, image.base + 0x121);
+    const auto timers = Change("0x400", "0x900");
+    const std::string events = R"(event_layout 0x310 0x318 0x440 0x500
+event_methods 0x120 0x120 0x120 0x121 0x121 0x121 0x121
+event_site 0x15F 0x03 0x1A
+event_signature server.dll 48 8D 0D ?? ?? ?? ?? 49 8B 04 38 45 8B 44 38 08 48 85 C0 48 0F 45 D0 48 8B 05 ?? ?? ?? ?? FF 50 08
+)";
+    Reader read = [&](Address a, void *target, size_t n) {
+        if (a < image.base || n > sizeof(bytes) || a - image.base > sizeof(bytes) - n) return false;
+        std::memcpy(target, bytes + (a - image.base), n);
+        return true;
+    };
+    auto resolve = [&](const std::string &text) { return Resolve(text, engine, image, vtable, read); };
+    const auto good = resolve(timers + events);
+    assert(good.error.empty() && good.eventError.empty() && good.timers.target);
+    assert(good.events.Accepts(image.base + 0x320, read));
+    assert(!good.events.Accepts(image.base + 0x310, read));
+    for (auto broken : {timers.substr(0, timers.find("frame_slot")), timers + "frame_slot bad\n"})
+    {
+        auto result = resolve(broken + events);
+        assert(!result.timers.target && result.events.Valid(read) && result.eventError.empty());
+    }
+    for (auto broken : {std::string{}, events + "event_site bad", events.substr(0, events.find("event_site"))})
+    {
+        auto result = resolve(timers + broken);
+        assert(!result.eventError.empty() && !result.events.object && result.timers.target);
+    }
+    for (auto offset : {0x162, 0x179, 0x310, 0x318, 0x458, 0x508, 0x5F8, 0x660, 0x390})
+    {
+        bytes[offset] ^= 1;
+        auto result = resolve(timers + events);
+        assert(!result.eventError.empty() && !result.events.object && result.timers.target);
+        bytes[offset] ^= 1;
+    }
+}
+
 void TestResolver()
 {
     unsigned char game[0x400]{}, host[0x500]{};
@@ -185,4 +254,5 @@ int main()
 {
     TestImage();
     TestResolver();
+    TestEventResolver();
 }

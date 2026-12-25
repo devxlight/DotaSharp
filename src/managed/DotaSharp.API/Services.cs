@@ -3,6 +3,7 @@ namespace DotaSharp.API;
 /// <summary>Services for one active framework session.</summary>
 public interface IFramework
 {
+    IGameEvents Events { get; }
     IPluginConsole Console { get; }
     IServer Server { get; }
     string Version { get; }

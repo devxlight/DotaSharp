@@ -14,3 +14,11 @@ interval 0x54 0x26
 signature GameFrame server.dll 48 89 5C 24 20 88 54 24 10 55 41 54 41 55 41 56 41 57 48 8D 6C 24 C9 48 81 EC A0 00 00 00
 signature GlobalsAccess server.dll 48 8B 35 ?? ?? ?? ?? 88 05 ?? ?? ?? ?? 65 8B 0C 25 48 00 00 00 F3 0F 10 4E ?? F3 0F 10 56 34 0F 28 C1 F3 0F 5E 46 ?? 44 8B 7E ??
 signature SetGlobals server.dll 33 C9 4C 8D 05 ?? ?? ?? ?? 4C 39 05 ?? ?? ?? ?? 48 0F 45 0D ?? ?? ?? ?? 48 85 D2 75 0A
+
+# Manager object, global pointer, manager table, event table
+event_layout 0x596BDA0 0x596AB00 0x4991518 0x4991400
+# AddListener, FindListener, RemoveListener, GetName, GetInt, GetString, HasKey
+event_methods 0x2262F30 0x227CB90 0x2299DE0 0x227FA90 0x227F950 0x2281230 0x2281C60
+# Signature start, LEA and MOV displacement positions
+event_site 0x22B57FE 0x03 0x1A
+event_signature server.dll 48 8D 0D ?? ?? ?? ?? 49 8B 04 38 45 8B 44 38 08 48 85 C0 48 0F 45 D0 48 8B 05 ?? ?? ?? ?? FF 50 08

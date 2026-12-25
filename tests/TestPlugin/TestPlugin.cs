@@ -12,6 +12,39 @@ public sealed class TestPlugin : IPlugin
         var console = framework.Console;
         var log = framework.Logger;
         var server = framework.Server;
+        int states = 0, kills = 0, casts = 0;
+        bool armed = false, thrown = false;
+        framework.Events.Subscribe<GameStateChanged>(e =>
+        {
+            if (++states <= 3) log.Info($"state #{states}: {e}");
+        });
+        framework.Events.Subscribe<EntityKilled>(e =>
+        {
+            if (++kills <= 3) log.Info($"kill #{kills}: {e}");
+            if (!armed) return;
+            armed = false;
+            thrown = true;
+            throw new InvalidOperationException("Intentional event failure");
+        });
+        framework.Events.Subscribe<EntityKilled>(_ =>
+        {
+            if (!thrown) return;
+            thrown = false;
+            log.Info("Event isolation PASS");
+        });
+        framework.Events.Subscribe<PlayerUsedAbility>(e =>
+        {
+            if (++casts <= 3) log.Info($"cast #{casts}: {e}");
+        });
+        console.AddCommand("ds_test_events", "Show totals or arm one failure with throw.", command =>
+        {
+            if (command.ArgCount == 2 && command.GetArg(1) == "throw")
+            {
+                armed = true;
+                log.Info("One failure armed for the next entity_killed.");
+            }
+            log.Info($"TestPlugin events states={states} kills={kills} casts={casts}");
+        });
         server.MapStarted += map => log.Info($"TestPlugin map start: {map}");
         server.MapEnded += map => log.Info($"TestPlugin map end: {map}");
         console.AddCommand("ds_test_timers", "Test timers or arm an unload probe.", command =>

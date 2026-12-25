@@ -36,6 +36,8 @@ internal static unsafe partial class Program
         api.Version = 3;
         Check(Init(&api) == 1);
         api.Version = 4;
+        Check(Init(&api) == 1);
+        api.Version = 5;
         api.Size = 39;
         Check(Init(&api) == 1);
         api.Size = 40;
@@ -57,6 +59,7 @@ internal static unsafe partial class Program
             Check(services.Version == "v3" && services.IsMainThread);
             TestConsole(services.Console);
             TestTimers(services);
+            TestEvents(services);
             var logger = services.Logger;
             logger.Warning("test");
             Check(Lines[^1] == "[Warning] test");

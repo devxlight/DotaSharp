@@ -1,7 +1,6 @@
 # Dota game data v1
 
-The first part of milestone 9 precedes milestone 8. Event hooks will need the
-same build selection and address validation as timers.
+Timers and game events share build selection. Each validates its own records.
 
 ## Format
 
@@ -31,6 +30,12 @@ from the framework package. The build checks do not authenticate files.
   match wholly inside the loaded module's executable `.text` section.
   The required `GameFrame` signature must resolve to server.dll + frame_rva.
   Additional signatures are independent diagnostic entries in this slice.
+
+- The four `event_` records form a separate group. `event_site` holds
+  the instruction RVA and two operand offsets. `event_signature` contains
+  the module and pattern. `event_layout` and `event_methods` list RVAs
+  in the order shown in the profile. Recheck the [event ABI](EVENTS.md)
+  before adding a build. Use `ds_events` for this group's diagnostics.
 
 ## Safety and diagnostics
 

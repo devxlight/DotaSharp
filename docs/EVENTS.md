@@ -1,13 +1,13 @@
 # Milestone 8 game events
 
-Design only. All numbers below are hexadecimal RVAs or offsets unless
+Implemented for ABI 5. Live verification pending. All numbers below are hexadecimal RVAs or offsets unless
 identified as decimal slots. Offline inspection of the installed Win64 PEs
 matched the build 7052 fingerprints in `gamedata/dota.gamedata` (timestamp /
 image size, server 6B2C2738 / 6CFC000, engine2 6B25CA1E / 972000).
 
 ## Finding the manager
 
-Propose this server signature for a future gamedata revision. Searching
+The event resolver uses this server signature. Searching
 the file bytes found one match in server.dll at 22B57FE and none in
 engine2.dll. Neither contained the ASCII token `GAMEEVENTSMANAGER`.
 That search cannot rule out a differently named factory.
@@ -27,13 +27,13 @@ That search cannot rule out a differently named factory.
   Code at 224A916 loads that pointer and calls slot 5. At 21584E8
   it calls slot 7. These are independent checks on the singleton candidate.
 
-Prefer the direct address. RTTI identifies the class but alone cannot
+The resolver takes the direct address. RTTI identifies the class but alone cannot
 select a live instance. A LoadEventsFromFile detour could observe this
 during initialization, possibly multiple times, and miss all calls after
 a late Meta load. Direct resolution needs no prior callback.
 
-Store signature, operand positions, expected object, pointer, vtable and
-used method RVAs in versioned dota.gamedata. On every Meta load check
+The profile stores the signature, operand positions, object, pointer,
+vtable and used method RVAs. On every Meta load check
 both fingerprints, one executable-section match, instruction boundaries
 and both signed targets with checked arithmetic. Require aligned readable
 server data, pointer equality, expected read-only table and RTTI, and
@@ -64,8 +64,14 @@ at 0 (inherited for the manager).
   226B590 calls GetInt 7 (227F950) with a 16-byte key by reference
   and zero default. Use SDK GameEventKeySymbol_t (CKV3MemberName).
   HasKey 31 (2281C60) tests lookup success while IsEmpty 5 (2289890)
-  also examines the value tag. GetString 10 (2281230) has compatible
-  key handling. These observations support a small read-only subset.
+  also examines the value tag. GetString 10 (2281230) copies the same
+  key from RDX and forwards the pointer default in R8. At 226B740
+  the dump path selects [vtable+50], passes a string default and uses
+  the pointer result in a formatted message. GetInt selects +38,
+  passes the default in R8D and uses EAX. HasKey reads the same
+  16 bytes without a default and returns SETNE in AL. GetName needs
+  only RCX and returns a string pointer in RAX. The plugin checks
+  these SDK prototypes and the key size at compile time. These observations support a small read-only subset.
   Table lengths do not establish all prototypes, overload order, field
   types or runtime semantics. Verify each additional getter separately.
 
@@ -78,7 +84,9 @@ Verify with Find again. Retry missing descriptors at server activation.
 On map shutdown stop delivery and Remove once while valid. Revalidate
 and reconcile on each activation even if the engine reset registrations.
 On Meta unload stop delivery, remove, verify absence for every name and
-drain callbacks before releasing storage or code. Defer reentrant unload.
+drain callbacks before releasing storage or code. A reentrant ordinary unload is refused and queued once via the engine
+server command buffer for that plugin ID. Forced unload bypasses the
+Metamod veto and is unsupported.
 If detachment cannot be proved, refuse unload while registered.
 
 Copy name and known fields immediately into one immutable typed managed
@@ -92,7 +100,7 @@ Check HasKey before reading. Represent absence as null, preserve zero
 and empty strings, skip unverified fields and log decoding failures.
 Catch and log exceptions per handler and contain all bridge errors.
 
-First test `dota_game_state_change` (name only), `entity_killed`
+Live tests should cover `dota_game_state_change` (name only), `entity_killed`
 (victim and optional attacker indices) and `dota_player_used_ability`
 (ability name). All three names occur in server.dll. Emission, field keys
 and types remain hypotheses. Compare native and managed counts on listen

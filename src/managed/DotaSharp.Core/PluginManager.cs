@@ -44,7 +44,9 @@ internal sealed class PluginManager(Framework host, string root)
         catch (Exception error) { Report("discovery", error); }
     }
 
-    internal void Command(string command)
+    internal void Command(string command) => host.Bus.AfterDispatch(() => Execute(command));
+
+    private void Execute(string command)
     {
         string[] args = command.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
         if (args is ["list"])
@@ -135,6 +137,7 @@ internal sealed class PluginManager(Framework host, string root)
     {
         active.Remove(name, out var entry);
         directory = entry.Directory;
+        host.Bus.Remove(entry.Services);
         try { entry.Plugin?.Unload(); }
         catch (Exception error) { Report(name, error); }
         entry.Services.Close();

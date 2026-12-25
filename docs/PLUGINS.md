@@ -93,7 +93,7 @@ Names match `[A-Za-z_][A-Za-z0-9_]{0,62}` and are case insensitive. Use a
 plugin prefix. Duplicate names across commands and variables throw
 InvalidOperationException. Invalid names throw ArgumentException.
 
-Plugin commands and `ds_version`, `ds_ping`, `ds_dotnet`, `ds_clock`, `ds_gamedata` and `ds_plugins`
+Plugin commands and `ds_version`, `ds_ping`, `ds_dotnet`, `ds_clock`, `ds_events`, `ds_gamedata` and `ds_plugins`
 share one caller check. DotaSharp parses the Windows process arguments at
 load and matches a whole `-dedicated` token case-insensitively. This avoids
 matching text inside paths or longer options. Parsing failure stops loading.
@@ -119,7 +119,7 @@ may retain values and help. Use the same type on reload.
 
 ## Server lifecycle and timers
 
-Use matching ABI 4 builds. Access `framework.Server` on the game thread.
+Use matching ABI 5 builds. Access `framework.Server` on the game thread.
 
 ```csharp
 var server = framework.Server;
@@ -160,7 +160,7 @@ match exactly once in the named code section. The initial vtable target
 must be the inspected function. On reload, DotaSharp also accepts the exact
 KHook trampoline recorded for that vtable if KHook confirms the same original.
 If verification fails, startup logs one `Timers suspended.` message with
-the reason. ABI 4, commands and level callbacks remain available. Timers
+the reason. ABI 5, commands and level callbacks remain available. Timers
 and next-frame callbacks cannot advance. Record that line and the game
 build, then defer timer checks until the binary has been reviewed.
 
@@ -188,7 +188,7 @@ baseline. `last_result` is the last Observe return value in seconds
 
 Use HelloPlugin and TestPlugin only. Repeat on local listen and dedicated
 servers. See [the launch settings](HANDOFF.md#status). Check `ds_dotnet`
-for ABI 4 and look for the map start and advancing clock messages.
+for ABI 5 and look for the map start and advancing clock messages.
 
 1. Run `ds_test_timers`. Expect `Timers PASS next=1 once=1 repeat=3` after
    about 1.5 simulation seconds. A start without a result while simulation
@@ -228,7 +228,7 @@ with HelloPlugin and `map dota`, repeat this cycle at least three times.
    `ds_hello Light` produce no DotaSharp output while unloaded.
 2. Run `meta load addons/dotasharp/bin/win64/dotasharp`. Check for one
    HelloPlugin load and no console name collision.
-3. Run those five commands again. Check for one response each, active ABI 4
+3. Run those five commands again. Check for one response each, active ABI 5
    and a single HelloPlugin entry. Change `ds_greeting` to a different value,
    verify one change log and check the new greeting with `ds_hello Light`.
    Record whether the value survives the next cycle.
@@ -262,6 +262,59 @@ local game with `-insecure -console -dx11`, run `map dota` and wait for the map.
    to it. Verify the value separately because the API cannot read foreign convars.
 4. Record the build and output. Remove the two test plugin directories with
    Dota closed after testing to stop the intentional startup failure.
+
+## Game events
+
+Use matching ABI 5 binaries. Subscribe on the main thread in Load.
+
+```csharp
+IDisposable subscription = framework.Events.Subscribe<EntityKilled>(kill =>
+{
+    if (kill.VictimIndex is int victim)
+        framework.Logger.Info($"Victim {victim}, attacker {kill.AttackerIndex?.ToString() ?? "unknown"}");
+});
+```
+
+| Record | Server name | Fields under test |
+| --- | --- | --- |
+| GameStateChanged | dota_game_state_change | none |
+| EntityKilled | entity_killed | VictimIndex (entindex_killed), AttackerIndex (entindex_attacker) |
+| PlayerUsedAbility | dota_player_used_ability | AbilityName (abilityname) |
+
+Records are immutable copies. Missing keys yield null. Zero and empty
+strings remain values. Indices do not guarantee that an entity still exists.
+Each occurrence reaches each matching subscription once, even for identical
+payloads. Keep handlers short. Exceptions are logged and later handlers run.
+Dispose on the main thread to stop early. The framework removes subscriptions
+on plugin unload or failed load. They survive map changes. New subscriptions
+start with the next occurrence, including a nested occurrence. Disposal skips
+pending calls in the current snapshot. Plugin management commands wait for
+the outermost dispatch. Ordinary Meta unload requested during delivery is
+retried through the engine command buffer. Avoid forced unload.
+
+## Milestone 8 checks
+
+Use the matching framework and TestPlugins artifacts on a local listen
+server and a local dedicated server. Capture the build and console output.
+
+1. Check `ds_dotnet` for ABI 5 and `ds_events` after map start. Expect a
+   resolved manager and three registrations. Change game state, cast an
+   ability and cause kills. Check the first three logs of each type against
+   the actual actions and record nulls. Compare `ds_test_events` totals
+   with changes in `ds_events`. Native counts callbacks by name. Managed
+   counts accepted notifications, even with no subscribers or a handler
+   exception. The last error is retained for diagnosis.
+2. Run `ds_test_events throw` and cause two kills. Expect one intentional
+   exception and one Event isolation PASS. Counts must continue increasing
+   without per-kill logs after the first three.
+3. Change map and recheck registration. Run `ds_plugins reload TestPlugin`
+   twice. Expect context collection and fresh plugin totals. Framework
+   counts persist. Unload TestPlugin and check that native counts continue
+   without plugin logs. Load it and check one delivery per occurrence.
+4. Use ordinary Meta unload/load mid-map. Check fresh counters, matching
+   delivery deltas and `ds_test_timers`. In separate test profiles omit
+   an event record, then restore it and omit a timer record. Reload each
+   time. Only the affected feature should stop. Restore the package profile.
 
 ## In-game verification
 

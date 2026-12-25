@@ -77,6 +77,8 @@ jobs:
           fc.exe /b gamedata\dota.gamedata build\package\addons\dotasharp\bin\win64\dota.gamedata || exit /b 1
           cl /std:c++20 /MT /EHsc /Isrc\native tests\gamedata_tests.cpp src\native\gamedata.cpp /Fe:build\gamedata.exe || exit /b 1
           build\gamedata.exe || exit /b 1
+          cl /std:c++20 /MT /EHsc /Isrc\native tests\events.cpp /Fe:build\events.exe || exit /b 1
+          build\events.exe || exit /b 1
           mkdir build\smoke\addons\dotasharp\bin\win64
           xcopy /E /I build\sample\addons build\smoke\addons || exit /b 1
           copy build\package\addons\dotasharp\bin\win64\* build\smoke\addons\dotasharp\bin\win64\

@@ -36,8 +36,9 @@ int main()
         const char *args[]{"ds_hello", "Dota server"};
         dispatch(args[0], -1, 2, args);
         if (!strstr(last, "Hello, Dota server!")) return 12;
-        if (messages != i || !strstr(hosting::Status(), "ABI 4"))
+        if (messages != i || !strstr(hosting::Status(), "ABI 5"))
             return 1;
+        if (hosting::GameNotification(1, 3, 0, 7, nullptr)) return 14;
         if (hosting::ServerEvent(hosting::Event::MapStart, 0, "dota") ||
             hosting::ServerEvent(hosting::Event::Tick, 0.033) ||
             hosting::ServerEvent(hosting::Event::MapEnd)) return 13;

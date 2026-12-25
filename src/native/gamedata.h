@@ -43,11 +43,21 @@ struct Entry
     bool independent = false;
 };
 
+struct Events
+{
+    Address object = 0, pointer = 0, managerTable = 0, eventTable = 0;
+    Address methods[7]{};
+    bool Valid(const Reader &read) const;
+    bool Accepts(Address event, const Reader &read) const;
+};
+
 struct Result
 {
     std::map<std::string, Entry> entries;
     std::string error;
     Timers timers;
+    Events events;
+    std::string eventError = "unresolved";
 };
 
 bool ReadMemory(Address address, void *out, std::size_t bytes);
