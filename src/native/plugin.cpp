@@ -190,32 +190,7 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
     }
 
 public:
-    void PrintClock()
-    {
-        const bool registered = frame && frame->IsActive();
-        META_CONPRINTF("[DotaSharp] GameFrame installed=%s registered=%d calls=%llu simulating_true=%llu\n",
-                       HookInstalled(registered), registered, stats.calls.load(), stats.simulating.load());
-        META_CONPRINTF("[DotaSharp] Tick returns wrong_thread=%llu inactive=%llu ended=%llu not_simulating=%llu unreadable=%llu late_start=%llu\n",
-                       stats.wrongThread.load(), stats.inactive, stats.ended, stats.notSimulating,
-                       stats.unreadable, stats.lateStart);
-        META_CONPRINTF("[DotaSharp] OnLevelInit=%llu OnLevelShutdown=%llu inMap=%d ended=%d\n",
-                       stats.levelInit.load(), stats.levelShutdown.load(), inMap, ended);
-
-        // A fresh snapshot must never become an extra clock observation.
-        CGlobalVarsBase sample;
-        if (ReadGlobals(sample))
-            META_CONPRINTF("[DotaSharp] globals readable=1 tickcount=%d curtime=%.9g interval_per_tick=%.9g\n",
-                           sample.tickcount, sample.curtime, sample.m_flIntervalPerTick);
-        else
-            LogLine("globals readable=0 tickcount=n/a curtime=n/a interval_per_tick=n/a");
-
-        char step[32] = "n/a", result[32] = "n/a";
-        if (stats.lastTickStep) std::snprintf(step, sizeof(step), "%lld", *stats.lastTickStep);
-        if (stats.lastResult) std::snprintf(result, sizeof(result), "%.9g", *stats.lastResult);
-        META_CONPRINTF("[DotaSharp] SimulationClock advanced=%llu unchanged_or_non_consecutive=%llu invalid=%llu last_tick_step=%s last_result=%s\n",
-                       stats.advanced, stats.unchangedOrNonConsecutive, stats.invalid, step, result);
-    }
-
+    void PrintClock();
     bool Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, bool late) override;
     bool Unload(char *, size_t) override
     {
@@ -243,6 +218,32 @@ PLUGIN_EXPOSE(DotaSharp, g_DotaSharp);
 static void LogLine(const char *line) noexcept
 {
     META_CONPRINTF("[DotaSharp] %s\n", line);
+}
+
+void DotaSharp::PrintClock()
+{
+    const bool registered = frame && frame->IsActive();
+    META_CONPRINTF("[DotaSharp] GameFrame installed=%s registered=%d calls=%llu simulating_true=%llu\n",
+                   HookInstalled(registered), registered, stats.calls.load(), stats.simulating.load());
+    META_CONPRINTF("[DotaSharp] Tick returns wrong_thread=%llu inactive=%llu ended=%llu not_simulating=%llu unreadable=%llu late_start=%llu\n",
+                   stats.wrongThread.load(), stats.inactive, stats.ended, stats.notSimulating,
+                   stats.unreadable, stats.lateStart);
+    META_CONPRINTF("[DotaSharp] OnLevelInit=%llu OnLevelShutdown=%llu inMap=%d ended=%d\n",
+                   stats.levelInit.load(), stats.levelShutdown.load(), inMap, ended);
+
+    // A fresh snapshot must never become an extra clock observation.
+    CGlobalVarsBase sample;
+    if (ReadGlobals(sample))
+        META_CONPRINTF("[DotaSharp] globals readable=1 tickcount=%d curtime=%.9g interval_per_tick=%.9g\n",
+                       sample.tickcount, sample.curtime, sample.m_flIntervalPerTick);
+    else
+        LogLine("globals readable=0 tickcount=n/a curtime=n/a interval_per_tick=n/a");
+
+    char step[32] = "n/a", result[32] = "n/a";
+    if (stats.lastTickStep) std::snprintf(step, sizeof(step), "%lld", *stats.lastTickStep);
+    if (stats.lastResult) std::snprintf(result, sizeof(result), "%.9g", *stats.lastResult);
+    META_CONPRINTF("[DotaSharp] SimulationClock advanced=%llu unchanged_or_non_consecutive=%llu invalid=%llu last_tick_step=%s last_result=%s\n",
+                   stats.advanced, stats.unchangedOrNonConsecutive, stats.invalid, step, result);
 }
 
 static void Dotnet(const CCommandContext &, const CCommand &)
