@@ -18,6 +18,82 @@ static_assert(game_frame::Mismatch(engine, {server.stamp, 0x6CFD000}, image, ent
 static_assert(game_frame::Mismatch(engine, server, image, image + 0x23D0240) != nullptr);
 static_assert(game_frame::Mismatch(engine, server, image, 0) != nullptr);
 
+// Model KHook's persistent slot and per-load callback as separate lifetimes.
+struct TestHook
+{
+    int *&callback;
+    bool valid;
+    TestHook(int *&slot, int &calls, bool registered) : callback(slot), valid(registered)
+    {
+        assert(!callback);
+        if (valid) callback = &calls;
+    }
+    ~TestHook() { callback = nullptr; }
+    bool RegisteredAt(std::uintptr_t) const { return valid; }
+};
+
+void TestFrameReload()
+{
+    constexpr std::uintptr_t table = image + 0x49BE910, trampoline = 0x12340000;
+    std::uintptr_t target = trampoline, original = entry;
+    std::uintptr_t afterAdd = trampoline, afterOriginal = entry;
+    int *callback = nullptr;
+    int calls[4]{}, installs = 0, cycle = 0;
+    bool valid = true;
+    game_frame::Registration<TestHook> frame;
+    auto attach = [&](std::uintptr_t vtable, game_frame::Build build) {
+        return frame.Attach(engine, build, image, vtable,
+            [&](std::uintptr_t) { return target; },
+            [&](std::uintptr_t) { return original; },
+            [&](auto &hook) {
+                ++installs;
+                hook.emplace(callback, calls[cycle], valid);
+                target = afterAdd;
+                original = afterOriginal;
+            });
+    };
+    auto tick = [&] { if (callback) ++*callback; };
+
+    // Even an apparently correct original cannot authorize an unknown patch.
+    assert(attach(table, server) && !installs);
+    target = entry;
+    for (cycle = 0; cycle < 3; ++cycle)
+    {
+        assert(!attach(table, server));
+        assert(frame.Registered() && frame.Matches(table, target, entry));
+        assert(attach(table, server) && installs == cycle + 1);
+        tick();
+        frame.Detach();
+        assert(!frame.Registered() && !callback && target == trampoline);
+        tick();
+        assert(calls[cycle] == 1);
+    }
+    assert(attach(table + 8, server));
+    assert(attach(table, {server.stamp + 1, server.size}));
+    target = trampoline + 8;
+    assert(attach(table, server));
+    target = trampoline;
+    original = image + 0x23D0240;
+    assert(attach(table, server) && installs == 3);
+
+    // Roll back registration failures and changes during Add.
+    original = entry;
+    valid = false;
+    assert(attach(table, server) && !frame.Registered());
+    valid = true;
+    afterAdd = trampoline + 8;
+    assert(attach(table, server) && !callback);
+    assert(attach(table, server) && installs == 5);
+    target = afterAdd = trampoline;
+    afterOriginal = 0;
+    assert(attach(table, server) && !callback);
+    original = afterOriginal = entry;
+    assert(!attach(table, server));
+    tick();
+    frame.Detach();
+    assert(!callback && calls[3] == 1);
+}
+
 void TestGlobals()
 {
     std::uintptr_t pointer = 0;
@@ -85,6 +161,7 @@ static void Dispatch(const char *, int slot, int, const char **)
 
 int main()
 {
+    TestFrameReload();
     TestGlobals();
     ClockDiagnostics stats;
     assert(!stats.lastResult && !stats.lastTickStep);

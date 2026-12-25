@@ -43,8 +43,9 @@ with each new API.
    exercise server privileges. Block multiplayer support if this fails.
 7. **Server lifecycle and timers (ABI 4, awaiting game verification).**
    Avoid direct GetServerGlobals calls and validate simulation time. Verify
-   [game-thread timers](PLUGINS.md#milestone-7-checks), cancellation, pause,
-   hibernation, map start/end and cleanup without late callbacks on both modes.
+   [game-thread timers](PLUGINS.md#milestone-7-checks), cancellation, continued
+   simulation during pause, hibernation, map start/end and cleanup without late
+   callbacks on both modes. A separate pause-aware game-time timer is later work.
 8. **Game events.** Confirm names and payloads against live Dota events.
    Deliver one typed notification per occurrence, handle missing fields,
    isolate throwing handlers and remove subscriptions on unload.

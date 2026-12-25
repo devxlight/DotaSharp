@@ -25,16 +25,28 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
+- Listen server at `44260f2` passed `ds_test_timers`, TestPlugin reload with
+  an armed unload probe and a map change with an armed probe. Map change
+  delivered one map end and one map start, reset game time and left
+  `OnLevelInit=3`, `OnLevelShutdown=2`.
+- Dota pause left tickcount and curtime advancing and timers running.
+  Framework timers will continue to follow server simulation time, including
+  during pause. A separate pause-aware game-time timer is future work.
+- With the probe armed, `meta unload dotasharp` followed by `meta load`
+  reloaded the plugins without a crash or probe failure. Timers failed
+  with `Timers suspended. server.dll GameFrame slot 20 target mismatch.`
+  and `ds_clock` reported `installed=no registered=0`.
+- Added [guarded KHook reuse](#gameframe-reload) and live slot diagnostics.
+  Repeat the [Meta reload checks](PLUGINS.md#milestone-7-checks) at least
+  three times. In-game verification of this change and dedicated testing
+  remain open.
 - Local f4525c5 after `ds_test_timers` confirmed GameFrame delivery.
   `ds_clock` calls went from 2513 to 3122, simulating_true from 2185
   to 2794 and unreadable from 2185 to 2794. Both snapshots showed
   readable=0, OnLevelInit=2, OnLevelShutdown=1, inMap=1 and ended=0.
   All 609 additional simulating calls failed before clock validation.
-- DotaSharp now samples the server's live globals pointer on the verified
+- DotaSharp samples the server's live globals pointer on the verified
   engine/server pair. See [static evidence](#server-globals-evidence).
-  Check `ds_clock` twice several seconds apart during active simulation
-  and repeat [the timer checks](PLUGINS.md#milestone-7-checks). Live
-  recovery, dedicated mode and reload remain unverified.
 - Listen server at a3a2af5 started without a crash. After `map dota` reached
   `DOTA_GAMERULES_STATE_GAME_IN_PROGRESS`, `ds_test_timers` printed
   "started at 0.000" twice and never printed PASS.
@@ -204,15 +216,47 @@ machine code alone cannot prove C++ source types or parameter names.
 
 Use KHook's numeric index overload only. Resolve the module from the vtable
 because the dump contains two server.dll modules. Require server.dll x64,
-TimeDateStamp 0x6B2C2738, SizeOfImage 0x6CFC000 and slot 20 exactly at
-module base + 0x23D0330. A failed check logs one suspension reason and
-leaves ABI 4 loaded. Never fall back to slot 19. Reinspect after updates.
+TimeDateStamp 0x6B2C2738, SizeOfImage 0x6CFC000 and slot 20 initially at
+module base + 0x23D0330. See the reload case below. A failed check logs
+one suspension reason and leaves ABI 4 loaded. Never fall back to slot 19.
+Reinspect after updates.
 tests/console/reload.cpp checks the decision at compile time.
 
 Audit of DotaSharp and dota2-fix 3055ec5 found no other calls or hooks via
 the SDK ISource2Server declaration. loader/gamedll.cpp patches Init (slot 3)
 using its own four-method declaration. ISource2ServerConfig hooks use a
 separate interface. The fork was unchanged.
+
+## GameFrame reload
+
+Source review of dota2-fix `3055ec5` and its KHook submodule `f5ce34b5`
+confirmed that detour lifetime extends beyond callback removal.
+
+- `third_party/khook/src/detour.hpp` SetupVirtual saves the original and
+  writes the JIT entry into the vtable. In `src/detour.cpp`, __Setup__Hook
+  keys the capsule by the slot address and reuses it on later registrations.
+  The slot write is synchronous. Callback insertion can queue on contention.
+- `include/khook.hpp` Virtual's destructor calls RemoveHook(id, false).
+  In `src/detour.cpp`, __RemoveHook_Sync and DetourCapsule::RemoveHook
+  remove the callback and its ID association. The capsule remains in
+  hooks_detour. With no callbacks its JIT entry forwards to the original.
+  The capsule destructor restores the slot when KHook shutdown clears the
+  registry. The fork calls shutdown in mm_UnloadMetamod. Waiting after
+  plugin unload does not restore the slot.
+- FindOriginalVirtual looks up the saved original by slot address, falling
+  back to the live slot if there is no capsule. It cannot alone identify
+  the current target. The old mismatch is consistent with the retained JIT
+  entry. The old diagnostic did not record that address.
+
+DotaSharp's pinned DLL remembers the table, original and trampoline after
+a verified first install. Each reload checks both builds again. A patched
+slot must match the recorded table and trampoline exactly and KHook must
+report the inspected original. The plugin checks the hook ID registration,
+live target and original again after Add, dropping the callback on failure.
+Unload disables dispatch and destroys the callback through the current
+plugin's hook service. The next load obtains a fresh service and registers
+one callback. No manual slot writes or fork changes. Native tests simulate
+retained slots, repeated loads, duplicate rejection and failed verification.
 
 ## Server globals evidence
 

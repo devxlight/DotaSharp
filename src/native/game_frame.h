@@ -29,6 +29,53 @@ constexpr const char *Mismatch(Build engine, Build server,
     return nullptr;
 }
 
+// The DLL is pinned. Keep only the identity of the verified detour across
+// Metamod loads. Each load owns a new callback through its own hook service.
+template<typename Hook>
+class Registration
+{
+    std::optional<Hook> hook;
+    std::uintptr_t savedTable = 0, savedOriginal = 0, trampoline = 0;
+
+public:
+    bool Registered() const { return hook.has_value(); }
+
+    bool Matches(std::uintptr_t table, std::uintptr_t target, std::uintptr_t original) const
+    {
+        return trampoline && table == savedTable && target == trampoline && original == savedOriginal;
+    }
+
+    template<typename ReadTarget, typename FindOriginal, typename Install>
+    const char *Attach(Build engine, Build server, std::uintptr_t base, std::uintptr_t table,
+                       ReadTarget read, FindOriginal original, Install install)
+    {
+        if (hook) return "GameFrame callback already registered";
+        const auto before = read(table);
+        if (!before) return "cannot read Source2Server001 slot 20";
+        const bool reuse = Matches(table, before, base + TargetRva);
+        if (auto reason = Mismatch(engine, server, base, reuse ? savedOriginal : before))
+            return reason;
+        if (original(table) != base + TargetRva) return "KHook GameFrame original mismatch";
+
+        // SetupVirtual patches a fresh slot synchronously. An existing capsule
+        // only adds the callback and must leave the recorded target unchanged.
+        install(hook);
+        const auto after = read(table);
+        if (!hook || !hook->RegisteredAt(table) || !after || after == base + TargetRva ||
+            (reuse && after != before) || original(table) != base + TargetRva)
+        {
+            hook.reset();
+            return "cannot verify GameFrame hook after registration";
+        }
+        savedTable = table;
+        savedOriginal = base + TargetRva;
+        trampoline = after;
+        return nullptr;
+    }
+
+    void Detach() { hook.reset(); }
+};
+
 // Only the prefix used by the inspected engine frame setup and server GameFrame.
 struct GlobalsSample
 {

@@ -3,6 +3,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <shellapi.h>
+#include <mutex>
 #include <optional>
 #include "clock_diagnostics.h"
 #include "simulation.h"
@@ -22,9 +23,20 @@ extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 class DotaSharp final : public ISmmPlugin, public IMetamodListener
 {
-    using FrameHook = KHook::Virtual<ISource2Server, void, bool, bool, bool>;
-    std::optional<FrameHook> frame;
-    std::uintptr_t frameTable = 0, frameTarget = 0;
+    struct FrameHook final : KHook::Virtual<ISource2Server, void, bool, bool, bool>
+    {
+        using Virtual::Virtual;
+
+        // Virtual::IsActive only checks the instance filter, even if setup
+        // failed. The fork records a slot here only for a valid hook ID.
+        bool RegisteredAt(std::uintptr_t table)
+        {
+            std::lock_guard guard(_hooks_stored);
+            return _addr_hook_ids.contains(reinterpret_cast<void **>(table) + game_frame::Slot);
+        }
+    };
+    game_frame::Registration<FrameHook> frame;
+    std::uintptr_t frameTable = 0;
     ClockDiagnostics stats;
     std::uintptr_t serverBase = 0;
     SimulationClock clock;
@@ -52,6 +64,19 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
         return true;
     }
 
+    static std::uintptr_t ReadTarget(std::uintptr_t table)
+    {
+        std::uintptr_t target = 0;
+        if (!table || !Read(table + game_frame::Slot * sizeof(void *), target)) return 0;
+        return target;
+    }
+
+    static std::uintptr_t OriginalTarget(std::uintptr_t table)
+    {
+        auto original = KHook::FindOriginalVirtual(reinterpret_cast<void **>(table), game_frame::Slot);
+        return reinterpret_cast<std::uintptr_t>(original);
+    }
+
     const char *InstallFrame(ISmmAPI *ismm)
     {
         if (!KHook::__exported__khook) return "Metamod hook service unavailable";
@@ -59,10 +84,10 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
         auto server = factory ? static_cast<ISource2Server *>(factory("Source2Server001", nullptr)) : nullptr;
         if (!server) return "Source2Server001 unavailable";
 
-        std::uintptr_t table = 0, target = 0;
-        if (!Read(reinterpret_cast<std::uintptr_t>(server), table) || !table ||
-            !Read(table + game_frame::Slot * sizeof(void *), target))
-            return "cannot read Source2Server001 slot 20";
+        std::uintptr_t table = 0;
+        if (!Read(reinterpret_cast<std::uintptr_t>(server), table) || !table)
+            return "cannot read Source2Server001 vtable";
+        frameTable = table; // Keep diagnostics available even if the guard rejects the slot.
 
         // The loader and game can both be named server.dll. Use the vtable owner.
         HMODULE module = nullptr;
@@ -81,26 +106,21 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
             return "cannot verify engine2.dll x64 PE headers";
         if (!ReadBuild(module, serverBuild)) return "cannot verify server.dll x64 PE headers";
         const auto base = reinterpret_cast<std::uintptr_t>(module);
-        if (auto reason = game_frame::Mismatch(engineBuild, serverBuild, base, target)) return reason;
-
-        frameTable = table;
-        frameTarget = target;
+        auto reason = frame.Attach(engineBuild, serverBuild, base, table, ReadTarget, OriginalTarget,
+            [&](auto &hook) {
+                hook.emplace(game_frame::Slot, this, nullptr, &DotaSharp::AfterFrame).Add(server);
+            });
+        if (reason) return reason;
         serverBase = base;
-        frame.emplace(game_frame::Slot, this, nullptr, &DotaSharp::AfterFrame);
-        frame->Add(server);
         return nullptr;
     }
 
-    // Add queues installation. IsActive alone only confirms registration.
-    const char *HookInstalled(bool registered) const
+    const char *HookInstalled(std::uintptr_t current) const
     {
-        if (!registered) return "no";
-        std::uintptr_t current = 0;
-        if (!Read(frameTable + game_frame::Slot * sizeof(void *), current) ||
-            !current || !KHook::__exported__khook) return "unknown";
-        if (current == frameTarget) return "no";
-        auto original = KHook::FindOriginalVirtual(reinterpret_cast<void **>(frameTable), game_frame::Slot);
-        return reinterpret_cast<std::uintptr_t>(original) == frameTarget ? "yes" : "unknown";
+        if (!frame.Registered()) return "no";
+        if (!current || !KHook::__exported__khook) return "unknown";
+        if (current == serverBase + game_frame::TargetRva) return "no";
+        return frame.Matches(frameTable, current, OriginalTarget(frameTable)) ? "yes" : "unknown";
     }
 
     bool ReadGlobals(std::optional<std::uintptr_t> &address, game_frame::GlobalsSample &sample) const
@@ -205,7 +225,9 @@ public:
     {
         active = false;
         if (!hosting::Stop(LogLine)) { active = true; return false; }
-        frame.reset();
+        // Destroy the callback synchronously while this load's KHook service is alive.
+        frame.Detach();
+        frameTable = 0;
         serverBase = 0;
         plugin_console::DetachAll();
         return true;
@@ -231,9 +253,13 @@ static void LogLine(const char *line) noexcept
 
 void DotaSharp::PrintClock()
 {
-    const bool registered = frame && frame->IsActive();
+    const auto target = ReadTarget(frameTable);
+    if (target)
+        META_CONPRINTF("[DotaSharp] GameFrame slot_20_target=0x%llX\n", target);
+    else
+        LogLine("GameFrame slot_20_target=unavailable");
     META_CONPRINTF("[DotaSharp] GameFrame installed=%s registered=%d calls=%llu simulating_true=%llu\n",
-                   HookInstalled(registered), registered, stats.calls.load(), stats.simulating.load());
+                   HookInstalled(target), frame.Registered(), stats.calls.load(), stats.simulating.load());
     META_CONPRINTF("[DotaSharp] Tick returns wrong_thread=%llu inactive=%llu ended=%llu not_simulating=%llu unreadable=%llu late_start=%llu\n",
                    stats.wrongThread.load(), stats.inactive, stats.ended, stats.notSimulating,
                    stats.unreadable, stats.lateStart);

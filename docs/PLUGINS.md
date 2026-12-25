@@ -145,16 +145,19 @@ timer is logged and cancelled. Repeats run at most once per tick and wait
 one interval from actual execution. Timers created in a timer callback
 wait until a later tick.
 
-No callbacks run on non-simulating frames or frozen ticks. During pause
-or hibernation, no simulation progress means no timer progress. If the
-server still simulates occasional consecutive ticks, they count. There is
-no wall-time catch-up. Missing, invalid or discontinuous samples require
-a fresh consecutive pair before time advances.
+Timers follow server simulation time. **Timers keep running during Dota
+pause** because the server continues advancing its ticks and simulation
+time. There is no pause-aware game-time timer yet. Non-simulating frames
+and frozen ticks do not advance timers. During hibernation, any validated
+consecutive ticks still count. There is no wall-time catch-up. Missing,
+invalid or discontinuous samples require a fresh consecutive pair before
+time advances.
 
 Timers require the inspected Windows x64 engine and server builds. Before
 installing the GameFrame post-hook, DotaSharp checks the PE timestamp and
-image size of both engine2.dll and server.dll and verifies slot 20 against
-the inspected function address.
+image size of both engine2.dll and server.dll. The initial slot 20 target
+must be the inspected function. On reload, DotaSharp also accepts the exact
+KHook trampoline recorded for that vtable if KHook confirms the same original.
 If verification fails, startup logs one `Timers suspended.` message with
 the reason. ABI 4, commands and level callbacks remain available. Timers
 and next-frame callbacks cannot advance. Record that line and the game
@@ -167,9 +170,10 @@ It reads globals without advancing the clock. `source` names the pointer
 storage and `address` shows its current value. The server's placeholder
 between maps is rejected. During simulation, check for `readable=1`,
 increasing tickcount and advancing clock results. Counts accumulate since
-framework load across map changes. Registration precedes asynchronous
-installation. `installed=yes` means the live slot has changed and KHook
-reports the verified original target. Check `calls` for actual delivery.
+framework load across map changes. `slot_20_target` is the current absolute
+target address, including after a rejected load when the slot is readable.
+`installed=yes` means the registered hook's live trampoline and original
+match the verified pair. Check `calls` for actual delivery.
 `simulating_true` includes calls rejected before clock sampling.
 Level counts include all listener calls. Unreadable samples are counted
 separately from invalid clock results. `last_tick_step` is the signed
@@ -184,15 +188,19 @@ for ABI 4 and look for the map start and advancing clock messages.
 1. Run `ds_test_timers`. Expect `Timers PASS next=1 once=1 repeat=3` after
    about 1.5 simulation seconds. A start without a result while simulation
    advances is a failure. Capture any server clock warning.
-2. Pause a running match, start the test, wait several seconds and resume.
-   Expect completion only after simulation resumes. If testing hibernation,
-   confirm the server stays alive and compare timing across sleep and wake.
+2. Pause a running match and start the test. Check `ds_clock` twice while
+   paused. Expect tickcount and curtime to increase and the test to finish
+   while paused. Resume play. If testing hibernation, confirm the server
+   stays alive and compare timing across sleep and wake.
 3. Run `ds_test_timers unload`, then `ds_plugins reload TestPlugin` within
    ten simulation seconds. Expect collection and no probe failure. Repeat
    with `map dota` instead of plugin reload. Expect one end and one start.
-4. Arm the probe again, unload and load DotaSharp through Metamod. Repeat
+4. Record `ds_clock`. Arm the probe again, unload and load DotaSharp through
+   Metamod and capture `ds_clock` again. Expect the same slot target within
+   this process, `installed=yes registered=1` and advancing ticks. Repeat
    the timer test. Check for one PASS, no duplicate callbacks and no old
-   probe output after ten simulation seconds. Verify clean shutdown.
+   probe output after ten simulation seconds. Repeat this cycle at least
+   three times, then verify clean shutdown.
 
 ## Framework reload
 
