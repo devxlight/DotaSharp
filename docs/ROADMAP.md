@@ -63,7 +63,8 @@ the shared address resolver. The milestone numbers below remain stable.
 8. **Game events (verified in both local modes).** On `9c64b0a` all three
    events registered and native and managed counts matched, including
    dedicated bot casts. Handler isolation, plugin reload, Meta reload and
-   map changes passed. The late-load map name was empty in both modes.
+   map changes passed. The late-load map name fix was verified in both
+   local modes on `673bf96`.
    The user verified both gamedata failure cases on the local listen server.
    - With `no-event.gamedata`, the event resolver reported
      `missing or invalid event layout, methods or site`. All three events
@@ -87,7 +88,9 @@ the shared address resolver. The milestone numbers below remain stable.
    coverage remains open.
    Native CI and the listen-server tests above cover failure isolation.
    Extend the resolver as later features need more entries.
-10. **Entities and schema.** Resolve field types at runtime. Enumerate entities,
+10. **Entities and schema ([offline design](ENTITIES.md)).** Start with
+    read-only class names for victim and attacker in `entity_killed`.
+    Resolve field types at runtime. Enumerate entities,
     read a known field and verify a supported write on a test entity. Reject
     mismatched types and stale handles after destruction, reuse or map change.
 11. **Player management.** Track connect, authentication, team, hero,

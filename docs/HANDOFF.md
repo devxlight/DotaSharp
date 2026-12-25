@@ -25,6 +25,12 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
+- Milestone 10 is at the [offline design stage](ENTITIES.md). Start with
+  read-only designer class names for the two `entity_killed` indices.
+  No entity code or new gamedata records have been installed or implemented.
+- The user reports that the Game Coordinator requests build 7056 while
+  the local game runs 7052. The offline evidence applies only to 7052.
+  See [the record-by-record port estimate](ENTITIES.md#porting-to-7056).
 - With Dota closed, installed `dotasharp-win64`, HelloPlugin and only
   TestPlugin from TestPlugins into the game path above from
   [run 51842557560](https://github.com/devxlight/DotaSharp/actions/runs/51842557560)
@@ -32,16 +38,19 @@ Testing is limited to a local server.
   hashes. ThrowingPlugin was absent. The installed `dota.gamedata` SHA-256
   is `D1E91443F8B49A85EB9D26475E9799C9D789149336540DF943BD642E70B4E90B`.
   Dota was not launched.
-- Late Meta load now attempts to recover the map name on the first
-  advancing simulation sample. See [the binary evidence](#late-load-map-name)
-  and [the live checks](PLUGINS.md#late-load-map-name). Local managed
-  timer and plugin tests passed. The new path awaits listen and dedicated
-  testing.
+- **Empty map name after late Meta load closed on `673bf96` in both
+  local modes.** The user reported that
+  the listen server showed `map="dota" source=OnLevelInit` before reload.
+  After Meta unload/load it showed `map="dota" source=CGlobalVars.mapname`
+  and `TestPlugin map start: dota`. Running `map dota` then produced
+  `map end: dota` followed by `map start: dota`. The dedicated server
+  showed the same late-load name, source and start message after Meta
+  unload/load. See [the binary evidence](#late-load-map-name).
 - Milestone 8 is verified on local listen and dedicated servers on
   `9c64b0a`. The user also verified event and timer gamedata failure
   isolation in both directions on the listen server.
-- Open issues include the empty map name after late load, timer behavior
-  during hibernation, remote callers, deferred Meta unload from a handler
+- Open issues include timer behavior during hibernation, remote callers,
+  deferred Meta unload from a handler
   (offline coverage only) and startup PreloadLibrary access violations.
 - The user reported these local dedicated server results for `9c64b0a`.
   - All three listeners registered and native and managed counts matched
@@ -78,8 +87,8 @@ Testing is limited to a local server.
   - Mid-match `meta unload` and `meta load` collected the contexts and reset
     counters. Native/managed/plugin counts were 12/12/12 kills and 1/1/1
     casts. `ds_test_timers` passed once.
-  - **Open issue.** After the late load, TestPlugin logged `map start:`
-    with an empty map name.
+  - TestPlugin logged `map start:` with an empty name after late load
+    on this older build. Fixed and verified on `673bf96`.
   - Deferred Meta unload from inside an event handler has offline coverage
     only because no plugin API can trigger it.
 - Milestone 8 installation and offline checks for `9c64b0a`.
@@ -524,7 +533,7 @@ No new virtual call is made. Read the field once from the same globals
 sample used by Tick, copy the name and discard the engine pointer. A
 missing optional record, a mismatch or a bad read leaves the name empty.
 The older `9c64b0a` data and its saved test variants predate this
-record. Use the installed `673bf96` profile for live verification.
+record. The installed `673bf96` profile passed the local checks above.
 
 ## Server globals evidence
 
