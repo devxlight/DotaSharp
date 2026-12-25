@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <charconv>
 #include <cstdio>
 #include <cwchar>
@@ -45,7 +46,7 @@ struct Entry
     std::string result;
 };
 static std::map<std::string, Entry, IgnoreCase> entries;
-static DWORD mainThread;
+static std::atomic<DWORD> mainThread{0};
 static ServerMode mode;
 
 static const char *CallerRejection(ServerMode server, int slot, int target) noexcept

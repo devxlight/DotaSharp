@@ -93,7 +93,7 @@ Names match `[A-Za-z_][A-Za-z0-9_]{0,62}` and are case insensitive. Use a
 plugin prefix. Duplicate names across commands and variables throw
 InvalidOperationException. Invalid names throw ArgumentException.
 
-Plugin commands and `ds_version`, `ds_ping`, `ds_dotnet` and `ds_plugins`
+Plugin commands and `ds_version`, `ds_ping`, `ds_dotnet`, `ds_clock` and `ds_plugins`
 share one caller check. DotaSharp parses the Windows process arguments at
 load and matches a whole `-dedicated` token case-insensitively. This avoids
 matching text inside paths or longer options. Parsing failure stops loading.
@@ -161,6 +161,18 @@ build, then defer timer checks until the binary has been reviewed.
 
 ### Milestone 7 checks
 
+Run `ds_clock` twice several seconds apart while the match is running.
+It reads globals without advancing the clock. Counts accumulate since
+framework load across map changes. Registration precedes asynchronous
+installation. `installed=yes` means the live slot has changed and KHook
+reports the verified original target. Check `calls` for actual delivery.
+`simulating_true` includes calls rejected before clock sampling.
+Level counts include all listener calls. Unreadable samples are counted
+separately from invalid clock results. `last_tick_step` is the signed
+tickcount difference from the clock's previous tick, or `n/a` without a
+baseline. `last_result` is the last Observe return value in seconds
+(zero for no advance, -1 for invalid, `n/a` before any observation).
+
 Use HelloPlugin and TestPlugin only. Repeat on local listen and dedicated
 servers. See [the launch settings](HANDOFF.md#status). Check `ds_dotnet`
 for ABI 4 and look for the map start and advancing clock messages.
@@ -195,7 +207,7 @@ game can verify the live engine and Metamod behavior. On a local listen server
 with HelloPlugin and `map dota`, repeat this cycle at least three times.
 
 1. Run `meta unload dotasharp`. Check for plugin shutdown and collection.
-   Verify `ds_version`, `ds_ping hello`, `ds_dotnet`, `ds_plugins list` and
+   Verify `ds_version`, `ds_ping hello`, `ds_dotnet`, `ds_clock`, `ds_plugins list` and
    `ds_hello Light` produce no DotaSharp output while unloaded.
 2. Run `meta load addons/dotasharp/bin/win64/dotasharp`. Check for one
    HelloPlugin load and no console name collision.

@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <optional>
+#include "clock_diagnostics.h"
 #include "simulation.h"
 #include "game_frame.h"
 #include <cwchar>
@@ -23,6 +24,8 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
 {
     using FrameHook = KHook::Virtual<ISource2Server, void, bool, bool, bool>;
     std::optional<FrameHook> frame;
+    std::uintptr_t frameTable = 0, frameTarget = 0;
+    ClockDiagnostics stats;
     const CGlobalVars *globals = nullptr;
     SimulationClock clock;
     bool active = false, inMap = false, ended = false, warned = false, verified = false;
@@ -71,10 +74,29 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
                                                nt.OptionalHeader.SizeOfImage, base, target))
             return reason;
 
+        frameTable = table;
+        frameTarget = target;
         globals = ismm->GetCGlobals();
         frame.emplace(game_frame::Slot, this, nullptr, &DotaSharp::AfterFrame);
         frame->Add(server);
         return nullptr;
+    }
+
+    // Add queues installation. IsActive alone only confirms registration.
+    const char *HookInstalled(bool registered) const
+    {
+        if (!registered) return "no";
+        std::uintptr_t current = 0;
+        if (!Read(frameTable + game_frame::Slot * sizeof(void *), current) ||
+            !current || !KHook::__exported__khook) return "unknown";
+        if (current == frameTarget) return "no";
+        auto original = KHook::FindOriginalVirtual(reinterpret_cast<void **>(frameTable), game_frame::Slot);
+        return reinterpret_cast<std::uintptr_t>(original) == frameTarget ? "yes" : "unknown";
+    }
+
+    bool ReadGlobals(CGlobalVarsBase &sample) const
+    {
+        return globals && Read(reinterpret_cast<std::uintptr_t>(globals), sample);
     }
 
     void StartMap(const char *name)
@@ -87,12 +109,14 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
 
     void OnLevelInit(const char *name, const char *, const char *, const char *, bool, bool) override
     {
-        if (active && GetCurrentThreadId() == plugin_console::mainThread) StartMap(name);
+        stats.levelInit.fetch_add(1, std::memory_order_relaxed);
+        if (GetCurrentThreadId() == plugin_console::mainThread && active) StartMap(name);
     }
 
     void OnLevelShutdown() override
     {
-        if (!active || GetCurrentThreadId() != plugin_console::mainThread) return;
+        stats.levelShutdown.fetch_add(1, std::memory_order_relaxed);
+        if (GetCurrentThreadId() != plugin_console::mainThread || !active) return;
         ended = true;
         if (inMap) hosting::ServerEvent(hosting::Event::MapEnd);
         inMap = false;
@@ -101,18 +125,29 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
 
     void Tick(bool simulating)
     {
-        if (GetCurrentThreadId() != plugin_console::mainThread || !active || ended) return;
-        if (!simulating) return;
+        stats.calls.fetch_add(1, std::memory_order_relaxed);
+        if (simulating) stats.simulating.fetch_add(1, std::memory_order_relaxed);
+        if (GetCurrentThreadId() != plugin_console::mainThread)
+        {
+            stats.wrongThread.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        if (!active) { ++stats.inactive; return; }
+        if (ended) { ++stats.ended; return; }
+        if (!simulating) { ++stats.notSimulating; return; }
 
         // Metamod already cached this pointer. Never invoke IVEngineServer's
         // GetServerGlobals or dereference the candidate pointer directly.
         CGlobalVarsBase sample;
-        SIZE_T bytes = 0;
         double delta = -1;
-        bool readable = globals && ReadProcessMemory(GetCurrentProcess(), globals, &sample, sizeof(sample), &bytes)
-            && bytes == sizeof(sample);
+        bool readable = ReadGlobals(sample);
         if (readable)
+        {
+            const int previous = clock.tick;
             delta = clock.Observe(sample.tickcount, sample.curtime, sample.m_flIntervalPerTick);
+            stats.Record(previous, sample.tickcount, delta);
+        }
+        else ++stats.unreadable;
         if (delta < 0)
         {
             clock = {};
@@ -134,6 +169,7 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
         if (!inMap)
         {
             // A late Metamod load missed level init. No map name is available.
+            ++stats.lateStart;
             auto previous = clock;
             StartMap("");
             clock = previous;
@@ -154,6 +190,32 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
     }
 
 public:
+    void PrintClock()
+    {
+        const bool registered = frame && frame->IsActive();
+        META_CONPRINTF("[DotaSharp] GameFrame installed=%s registered=%d calls=%llu simulating_true=%llu\n",
+                       HookInstalled(registered), registered, stats.calls.load(), stats.simulating.load());
+        META_CONPRINTF("[DotaSharp] Tick returns wrong_thread=%llu inactive=%llu ended=%llu not_simulating=%llu unreadable=%llu late_start=%llu\n",
+                       stats.wrongThread.load(), stats.inactive, stats.ended, stats.notSimulating,
+                       stats.unreadable, stats.lateStart);
+        META_CONPRINTF("[DotaSharp] OnLevelInit=%llu OnLevelShutdown=%llu inMap=%d ended=%d\n",
+                       stats.levelInit.load(), stats.levelShutdown.load(), inMap, ended);
+
+        // A fresh snapshot must never become an extra clock observation.
+        CGlobalVarsBase sample;
+        if (ReadGlobals(sample))
+            META_CONPRINTF("[DotaSharp] globals readable=1 tickcount=%d curtime=%.9g interval_per_tick=%.9g\n",
+                           sample.tickcount, sample.curtime, sample.m_flIntervalPerTick);
+        else
+            LogLine("globals readable=0 tickcount=n/a curtime=n/a interval_per_tick=n/a");
+
+        char step[32] = "n/a", result[32] = "n/a";
+        if (stats.lastTickStep) std::snprintf(step, sizeof(step), "%lld", *stats.lastTickStep);
+        if (stats.lastResult) std::snprintf(result, sizeof(result), "%.9g", *stats.lastResult);
+        META_CONPRINTF("[DotaSharp] SimulationClock advanced=%llu unchanged_or_non_consecutive=%llu invalid=%llu last_tick_step=%s last_result=%s\n",
+                       stats.advanced, stats.unchangedOrNonConsecutive, stats.invalid, step, result);
+    }
+
     bool Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, bool late) override;
     bool Unload(char *, size_t) override
     {
@@ -231,6 +293,8 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
         {"ds_ping", "Send text to DotaSharp.Core.", Ping},
         {"ds_plugins", "Manage DotaSharp plugins: list | load | unload | reload", Plugins},
         {"ds_version", "Print the DotaSharp version and commit.", Version},
+        {"ds_clock", "Print GameFrame, level and simulation clock diagnostics.",
+         [](const CCommandContext &, const CCommand &) { g_DotaSharp.PrintClock(); }},
     };
     // Parse Windows quoting once per load. Never assume listen mode on parser failure.
     int argc = 0;
@@ -244,13 +308,17 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
     LocalFree(argv);
     if (!plugin_console::Attach(cvar, mode, commands, _countof(commands), error, maxlen))
         return false;
+    stats.Reset();
     PrintVersion();
     hosting::Start(LogLine, GetVersion(), plugin_console::Call);
     clock = {};
     inMap = ended = warned = verified = false;
     ismm->AddListener(this, this);
     if (auto reason = InstallFrame(ismm))
+    {
+        globals = ismm->GetCGlobals(); // Available to ds_clock even with timers suspended.
         META_CONPRINTF("[DotaSharp] Timers suspended. %s.\n", reason);
+    }
     active = true;
     return true;
 }

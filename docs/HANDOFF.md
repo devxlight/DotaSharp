@@ -25,9 +25,15 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
-- ABI 4 timers now use a build-checked slot 20 post-hook. Live startup,
-  simulation ticks, level callbacks and reload still need local verification.
-  Follow [Milestone 7 checks](PLUGINS.md#milestone-7-checks).
+- Listen server at a3a2af5 started without a crash. After `map dota` reached
+  `DOTA_GAMERULES_STATE_GAME_IN_PROGRESS`, `ds_test_timers` printed
+  "started at 0.000" twice and never printed PASS. Cause unknown.
+- Added read-only native `ds_clock` diagnostics. The ABI 4 slot 20 guard,
+  clock validation, timer dispatch and Metamod fork are unchanged. Capture
+  two snapshots several seconds apart during active simulation alongside
+  [the timer test](PLUGINS.md#milestone-7-checks). Compare hook calls,
+  rejected ticks, level events, raw samples and clock results before
+  proposing a fix. Dedicated testing and reload remain open.
 - Local recovery confirmed with the hook disabled at a809f54. Dota started
   normally, ds_version showed a809f54858ca, ds_dotnet reported active ABI 4,
   ds_plugins list showed HelloPlugin and TestPlugin, and ds_hello Light worked.

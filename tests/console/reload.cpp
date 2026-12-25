@@ -1,4 +1,5 @@
 #include "console.h"
+#include "clock_diagnostics.h"
 #include "simulation.h"
 #include "game_frame.h"
 
@@ -30,6 +31,23 @@ static void Dispatch(const char *, int slot, int, const char **)
 
 int main()
 {
+    ClockDiagnostics stats;
+    assert(!stats.lastResult && !stats.lastTickStep);
+    stats.Record(-1, 10, 0);
+    assert(!stats.lastTickStep && stats.lastResult == 0);
+    stats.Record(10, 11, 0.05);
+    assert(stats.lastTickStep == 1 && stats.lastResult == 0.05);
+    stats.Record(11, 11, 0);
+    assert(stats.lastTickStep == 0);
+    stats.Record(11, 500, 0);
+    assert(stats.lastTickStep == 489);
+    stats.Record(500, 501, -1);
+    assert(stats.advanced == 1 && stats.unchangedOrNonConsecutive == 3 && stats.invalid == 1);
+    assert(stats.lastTickStep == 1 && stats.lastResult == -1);
+    stats.Reset();
+    assert(!stats.lastTickStep && !stats.lastResult);
+    assert(!stats.advanced && !stats.unchangedOrNonConsecutive && !stats.invalid);
+
     SimulationClock clock;
     assert(clock.Observe(10, 0.5f, 0.05f) == 0);
     assert(clock.Observe(11, 0.55f, 0.05f) == 0.05f);
@@ -47,13 +65,15 @@ int main()
     char error[128];
     Builtin commands[] = {
         {"ds_dotnet", "", BuiltinCommand}, {"ds_ping", "", BuiltinCommand},
-        {"ds_plugins", "", BuiltinCommand}, {"ds_version", "", BuiltinCommand}
+        {"ds_plugins", "", BuiltinCommand}, {"ds_version", "", BuiltinCommand},
+        {"ds_clock", "", BuiltinCommand}
     };
+    constexpr int builtinCount = sizeof(commands) / sizeof(commands[0]);
     const wchar_t *args[] = {L"-dedicated", L"folder -dedicated", L"-dedicatedX", L"-DEDICATED"};
     assert(DetectMode(3, args) == ServerMode::Listen);
     assert(DetectMode(4, args) == ServerMode::Dedicated);
     auto attach = [&](ServerMode server = ServerMode::Listen) {
-        return Attach(&registry, server, commands, 4, error, sizeof(error));
+        return Attach(&registry, server, commands, builtinCount, error, sizeof(error));
     };
     auto add = [](int kind, const char *name) {
         auto result = Call(kind, name, "", "1", Dispatch);
@@ -74,7 +94,7 @@ int main()
         assert(!attach());
         for (auto &cmd : commands)
             registry.commands.at(cmd.name).callback({}, {cmd.name});
-        assert(builtinCalls == 4 * cycle);
+        assert(builtinCalls == builtinCount * cycle);
         assert(!add(0, "foreign") && !add(4, "foreign_var"));
         assert(!add(0, "ds_version"));
         assert(add(4, "ds_greeting") && add(0, "ds_hello"));
@@ -101,13 +121,13 @@ int main()
             for (auto &cmd : commands)
                 registry.commands.at(cmd.name).callback(context, {cmd.name});
             registry.commands.at("ds_hello").callback(context, {"ds_hello"});
-            assert(builtinCalls == (allowed ? 4 : 0));
+            assert(builtinCalls == (allowed ? builtinCount : 0));
             assert(managedCalls == (allowed ? 1 : 0));
-            assert(rejections == (allowed ? 0 : 5));
+            assert(rejections == (allowed ? 0 : builtinCount + 1));
         }
         DetachAll();
     }
-    assert(!Attach(&other, ServerMode::Listen, commands, 4, error, sizeof(error)));
+    assert(!Attach(&other, ServerMode::Listen, commands, builtinCount, error, sizeof(error)));
     registry.commands["ds_hello"].callback = BuiltinCommand;
     registry.variables["ds_greeting"].index = 103;
     assert(attach());
