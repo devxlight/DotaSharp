@@ -27,8 +27,14 @@ Testing is limited to a local server.
 ## Status
 - Milestone 8 is implemented in ABI 5 and awaits game verification.
   [EVENTS.md](EVENTS.md) records the offline build 7052 checks. The local
-  managed API, ABI and plugin tests passed. Native compilation and fake
-  tests run in Windows CI. No game files changed and Dota was not launched.
+  managed API, ABI and plugin tests passed. Windows CI passed.
+  With Dota closed, installed `dotasharp-win64`, HelloPlugin and only
+  TestPlugin from TestPlugins into the game path above from
+  [run 51832212337](https://github.com/devxlight/DotaSharp/actions/runs/51832212337)
+  for `9c64b0a`. All 14 installed SHA-256 hashes matched the artifacts,
+  including `dota.gamedata`. ThrowingPlugin was absent. Dota was not launched.
+  Deferred Meta unload from inside an event handler has offline coverage
+  only because no plugin API can trigger it.
   Next, follow [the event checks](PLUGINS.md#milestone-8-checks) on both
   server modes. Record registration, payloads, counts, exception isolation,
   map transitions and reload behavior. Do not infer live delivery from CI.
