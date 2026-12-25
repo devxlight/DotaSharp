@@ -25,11 +25,18 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
+- With Dota closed, installed `dotasharp-win64`, HelloPlugin and only
+  TestPlugin from TestPlugins into the game path above from
+  [run 51842557560](https://github.com/devxlight/DotaSharp/actions/runs/51842557560)
+  for `673bf96`. All 14 installed files matched the artifact SHA-256
+  hashes. ThrowingPlugin was absent. The installed `dota.gamedata` SHA-256
+  is `D1E91443F8B49A85EB9D26475E9799C9D789149336540DF943BD642E70B4E90B`.
+  Dota was not launched.
 - Late Meta load now attempts to recover the map name on the first
   advancing simulation sample. See [the binary evidence](#late-load-map-name)
   and [the live checks](PLUGINS.md#late-load-map-name). Local managed
   timer and plugin tests passed. The new path awaits listen and dedicated
-  testing. No installation or game launch occurred for this change.
+  testing.
 - Milestone 8 is verified on local listen and dedicated servers on
   `9c64b0a`. The user also verified event and timer gamedata failure
   isolation in both directions on the listen server.
@@ -516,8 +523,8 @@ and offset come from the installed binary.
 No new virtual call is made. Read the field once from the same globals
 sample used by Tick, copy the name and discard the engine pointer. A
 missing optional record, a mismatch or a bad read leaves the name empty.
-The installed `9c64b0a` data and its saved test variants predate this
-record. Use the new matching package for live verification.
+The older `9c64b0a` data and its saved test variants predate this
+record. Use the installed `673bf96` profile for live verification.
 
 ## Server globals evidence
 
