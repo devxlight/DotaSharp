@@ -94,13 +94,31 @@ the shared address resolver. The milestone numbers below remain stable.
     resolved. Handle `0x89E984EE` for index 1262 survived a listen Meta
     reload. Dedicated `ds_entity 1307` resolved to Razor. After `map dota`,
     successful lookups rose from 156 to 170 with zero failures.
-    In-game entity gamedata failure isolation remains pending.
+    Slice 1 is fully verified locally. On the listen server,
+    `no-entity.gamedata` reported `missing or invalid entity_root`.
+    Victim and attacker each showed `disabled=16` with every other
+    counter zero. Kills with participant indices increment the disabled
+    counters. `ds_entity 0` returned `reason=disabled`, all three events
+    stayed registered, `entity_killed` native and managed counts were
+    26/26, and `ds_test_timers` passed. The commands may have sampled at
+    different moments, but the reason for the 16 versus 26 difference
+    is unconfirmed. Kill log lines were not reported.
     Later slices will resolve field types at runtime, enumerate entities,
     read a known field and verify a supported write on a test entity. Reject
     mismatched types and stale handles after destruction, reuse or map change.
 11. **Player management.** Track connect, authentication, team, hero,
     disconnect and reconnect. Verify targeting, bot handling and messaging.
     Slot reuse must never transfer identity or state to another player.
+
+**Milestone 11a. Hero cosmetics (skin changing).** Planning only. Depends
+on milestone 10 schema, enumeration and write slices and milestone 11
+player ownership. First, list one hero's wearable entities and their item
+definition indexes using read-only inspection. Then change one item on a
+local `-insecure` server and confirm that the client displays it. Whether
+changing the index is sufficient or entity creation and model precaching
+are needed remains unknown. Valve's server rules may restrict granting
+items a player does not own. Keep testing local.
+
 12. **Hooks.** Verify a Dota-specific pre/post hook with known arguments,
     ordering and return behavior. Test exceptions, removal during dispatch,
     reload and shutdown. Disable hooks when game data validation fails.
