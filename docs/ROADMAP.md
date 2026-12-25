@@ -64,7 +64,15 @@ the shared address resolver. The milestone numbers below remain stable.
    events registered and native and managed counts matched, including
    dedicated bot casts. Handler isolation, plugin reload, Meta reload and
    map changes passed. The late-load map name was empty in both modes.
-   In-game event and timer gamedata failure isolation remains pending.
+   The user verified both gamedata failure cases on the local listen server.
+   - With `no-event.gamedata`, the event resolver reported
+     `missing or invalid event layout, methods or site`. All three events
+     showed `registered=0`, all 12 `ds_gamedata` entries resolved and
+     `ds_test_timers` passed.
+   - With `no-timer.gamedata`, the resolver succeeded and all three events
+     showed `registered=1`. Native/managed counts matched at 8/8 state
+     changes, 13/13 kills and 5/5 casts. Timers were disabled with
+     `GameFrame missing entry`. `ds_test_timers` printed only the start line.
 9. **Game data and signatures (first slice verified locally).**
    [Game data v1](GAMEDATA.md) supplies GameFrame and globals for an exact
    platform and PE build pair. Require unique matches in the named module's
@@ -77,7 +85,7 @@ the shared address resolver. The milestone numbers below remain stable.
    `slot_20_target=0x2D4BDEF0800` with no invalid or unreadable samples.
    Timers passed after reload and after `map dota`. Repeated Meta reload
    coverage remains open.
-   Failure cases have native CI coverage only. Verify isolation in game.
+   Native CI and the listen-server tests above cover failure isolation.
    Extend the resolver as later features need more entries.
 10. **Entities and schema.** Resolve field types at runtime. Enumerate entities,
     read a known field and verify a supported write on a test entity. Reject

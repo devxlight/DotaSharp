@@ -25,8 +25,12 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
-- Milestone 8 is verified in both local modes on `9c64b0a`. In-game
-  event and timer gamedata failure isolation remains pending.
+- Milestone 8 is verified on local listen and dedicated servers on
+  `9c64b0a`. The user also verified event and timer gamedata failure
+  isolation in both directions on the listen server.
+- Open issues include the empty map name after late load, timer behavior
+  during hibernation, remote callers, deferred Meta unload from a handler
+  (offline coverage only) and startup PreloadLibrary access violations.
 - The user reported these local dedicated server results for `9c64b0a`.
   - All three listeners registered and native and managed counts matched
     for each event, including bot ability casts. The intentional handler
@@ -39,11 +43,12 @@ Testing is limited to a local server.
     and timers passed. The empty map name after late load recurred.
   - The SHA-256-checked backup is
     `D:\Projects\dotasharp-logs\dedicated-9c64b0a-20261225-231700184.log`.
-    No TestPlugin map start/end lines or DotaSharp console errors appeared
-    in the file. Lines 72 through 79 logged eight PreloadLibrary access
+    `console.log` does not capture DotaSharp output here. The absence of
+    DotaSharp errors or TestPlugin lines in the dedicated log proves
+    nothing about errors or callback delivery.
+    Lines 72 through 79 logged eight PreloadLibrary access
     violations at 23:01:07. Logging continued through Source2Shutdown
-    and ShutdownSource2Logging at 23:16:22. The log does not independently
-    confirm the reported map callbacks.
+    and ShutdownSource2Logging at 23:16:22.
 - The user reported these local listen server results for `9c64b0a`.
   - ABI 5 was active. Every `ds_gamedata` entry and the event resolver
     resolved. All three listeners registered.
@@ -83,7 +88,8 @@ Testing is limited to a local server.
     `ds_test_timers` passed. The hook was installed and the clock advanced
     with zero invalid or unreadable samples.
   - Dedicated Meta reload was subsequently verified on `9c64b0a`.
-    Game data failure cases have native CI coverage only.
+    The listen-server [gamedata isolation checks](#gamedata-isolation-checks)
+    on `9c64b0a` supplement native CI coverage.
 - Removed only ThrowingPlugin from the local installation after testing.
   HelloPlugin and TestPlugin remain installed.
 - Milestone 9's first slice moved ahead of milestone 8 because events and
@@ -221,11 +227,25 @@ Testing is limited to a local server.
 
 ## Gamedata isolation checks
 
-Prepared in `D:\Projects\gamedata-tests` without installing any file.
-`original.gamedata` matches the installed file byte for byte (SHA-256
+The user reported these local listen server results on `9c64b0a`.
+
+- With `no-event.gamedata`, the event resolver was disabled with
+  `missing or invalid event layout, methods or site`. All three events
+  showed `registered=0`. All 12 `ds_gamedata` entries resolved and
+  `ds_test_timers` passed.
+- With `no-timer.gamedata`, the event resolver resolved and all three
+  events showed `registered=1`. Native/managed counts were 8/8 for state
+  changes, 13/13 for kills and 5/5 for casts. Timers were disabled with
+  `GameFrame missing entry`. `ds_test_timers` printed only the start line.
+
+After testing, the installed `dota.gamedata`, the packaged file from
+[run 51832212337](https://github.com/devxlight/DotaSharp/actions/runs/51832212337)
+and `D:\Projects\gamedata-tests\original.gamedata` matched (SHA-256
 `0F9D889A6AA944181AEF5021605B2D46002348A9A4ABE4C777C71E2465B2C023`).
-Reinserting each removed line, including its original newline, recovered
-the original bytes. These are predictions for `9c64b0a`, not live results.
+No restore was needed. Reinserting each removed line, including its
+original newline, recovered the original bytes.
+
+The output templates below are derived from the code for `9c64b0a`.
 Assume a fresh Meta load, the same supported build, TestPlugin loaded,
 an advancing match and no other errors. Replace angle brackets with
 runtime values. Each address varies independently. Times use three decimals.
