@@ -58,6 +58,8 @@ Testing is limited to a local server.
   `no-schema.gamedata` in the same folder removes only the
   `schema_module` record. Its SHA-256 is
   `2E294BD92CCF67B1E7824A925F9F5E0D3FCDDFD4C34ED46924A91FA1D8423701`.
+  Installed this variant with Dota closed for the schema failure isolation
+  check and verified the installed SHA-256 against the variant.
 - With Dota closed, installed `dotasharp-win64`, HelloPlugin and only
   TestPlugin from TestPlugins for `25b8926` (ABI 7) from
   [Windows CI run 51867764129](https://github.com/devxlight/DotaSharp/actions/runs/51867764129).
