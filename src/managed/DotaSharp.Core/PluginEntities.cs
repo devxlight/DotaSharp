@@ -21,7 +21,7 @@ internal unsafe struct EntityRow
     internal fixed byte Name[256];
 }
 
-internal sealed unsafe class PluginEntities(Framework owner, nint address) : IEntities
+internal sealed unsafe class PluginEntities(Framework owner, nint address, nint readHealth) : IEntities
 {
     private const int Mask = 0x7fff, Batch = 64;
     private readonly object scope = new();
@@ -71,6 +71,21 @@ internal sealed unsafe class PluginEntities(Framework owner, nint address) : IEn
             row.Token.Equals(held.Token)) snapshot = Copy(&row);
         held.Retired = snapshot == null;
         return !held.Retired;
+    }
+
+    public bool TryGetHealth(EntityRef reference, out int health)
+    {
+        health = default;
+        if (!owner.IsMainThread || reference is not Held held || held.Scope != scope || held.Retired)
+            return false;
+        var call = (delegate* unmanaged<EntityToken*, int*, int>)readHealth;
+        var token = held.Token;
+        int value = default;
+        int status = call(&token, &value);
+        if (status < 0) held.Retired = true;
+        if (status != 1) return false;
+        health = value;
+        return true;
     }
 
     public EntityPage Enumerate(int startIndex = 0, string designerClassName = null)

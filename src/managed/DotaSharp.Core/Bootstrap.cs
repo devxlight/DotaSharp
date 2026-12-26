@@ -24,6 +24,7 @@ public static unsafe class Bootstrap
         public uint MainThreadId;
         public nint Console;
         public nint QueryEntities;
+        public nint ReadHealth;
     }
 
     private static void Report(delegate* unmanaged<byte*, void> log, Exception error)
@@ -46,7 +47,8 @@ public static unsafe class Bootstrap
     {
         try
         {
-            if (api == null || api->Size < sizeof(NativeApi) || api->Version != 7 || api->QueryEntities == 0 ||
+            if (api == null || api->Size < sizeof(NativeApi) || api->Version != 8 ||
+                api->QueryEntities == 0 || api->ReadHealth == 0 ||
                 api->Log == null || api->FrameworkVersion == null || api->VersionLength is 0 or > 128)
                 return Invalid;
             if (api->MainThreadId != Framework.GetCurrentThreadId())
@@ -55,7 +57,7 @@ public static unsafe class Bootstrap
                 return Inactive;
 
             string version = new UTF8Encoding(false, true).GetString(api->FrameworkVersion, (int)api->VersionLength);
-            current = new Framework(api->MainThreadId, version, api->Log, api->Console, api->QueryEntities);
+            current = new Framework(api->MainThreadId, version, api->Log, api->Console, api->QueryEntities, api->ReadHealth);
             string bin = Path.GetDirectoryName(typeof(Bootstrap).Assembly.Location);
             plugins = new PluginManager(current, Path.GetFullPath("../../plugins", bin));
             current.Info($"DotaSharp.Core running on .NET {Environment.Version}");

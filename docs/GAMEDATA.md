@@ -1,6 +1,6 @@
 # Dota game data v1
 
-Timers, events, late-load map names and entities share build selection.
+Timers, events, late-load map names, entities and schema share build selection.
 Each validates its own records.
 
 ## Format
@@ -80,6 +80,25 @@ checks the three root cells and the object's vtable twice. Review the
 [7052 evidence](ENTITIES.md#server-evidence) before porting. Recheck
 the lifecycle flags, full handle and descriptor offsets separately even
 if the signatures survive an update.
+
+## Runtime schema group
+
+The three `schema_` records belong to the 7052 win64 profile. Only
+schema commands and the typed health read need this group. Missing,
+extra, duplicate or malformed records fail that group independently.
+The live checks run on demand, so a late module or an unready scope can
+recover on a later request. Check `ds_schema` for the reason.
+
+| Record | Values in order |
+| --- | --- |
+| `schema_module` | schemasystem.dll PE stamp, image size, CreateInterface RVA, singleton, system table, global scope, scope table and builtin table RVAs |
+| `schema_methods` | Target RVAs for system slots 11, 13, 26, scope slots 2, 24, 25 and builtin slot 3 |
+| `schema_binding` | Server interface cell RVA, CBaseEntity class descriptor RVA, dynamic binding slot, primary-binding copy helper RVA and CBaseEntity RTTI base descriptor RVA |
+
+Gameplay field offsets come from the bound schema. The compiled reader
+restricts metadata layouts, instruction forms and type IDs to the
+[reviewed binary contracts](ENTITIES.md#instance-binding-on-7052).
+Review all three records and repeat the two local checklists when porting.
 
 ## Safety and diagnostics
 

@@ -12,6 +12,18 @@ internal static unsafe partial class Program
     private static EntityToken occupant = new() { Session = 1, Map = 1, Handle = 0x8007, Revision = 1, Issued = 20 };
     private static bool removed, unavailable;
     private static int queryCalls, checkedReads;
+    private static nint HealthBridge => (nint)(delegate* unmanaged<EntityToken*, int*, int>)&ReadHealth;
+    private static int healthValue = 427, healthCalls;
+    private static bool schemaUnavailable;
+
+    [UnmanagedCallersOnly]
+    private static int ReadHealth(EntityToken* token, int* value)
+    {
+        ++healthCalls;
+        *value = healthValue;
+        if (removed || !occupant.Equals(*token)) return -1;
+        return schemaUnavailable ? 0 : 1;
+    }
 
     [UnmanagedCallersOnly]
     private static int QueryEntities(int first, int count, EntityToken* expected, EntityRow* rows)
@@ -55,6 +67,9 @@ internal static unsafe partial class Program
         Task.Run(() => Check(!entities.TryRead(held, out _) && !entities.TryCapture(7, out _) &&
                              entities.Enumerate() == null)).GetAwaiter().GetResult();
         var other = ((Framework)services).CreateScope();
+        int before = healthCalls;
+        Task.Run(() => Check(!entities.TryGetHealth(held, out _))).GetAwaiter().GetResult();
+        Check(!other.Entities.TryGetHealth(held, out _) && healthCalls == before);
         Check(!other.Entities.TryRead(held, out _) && queryCalls == calls);
         Check(other.Entities.TryCapture(7, out var foreign));
         other.Close();
@@ -62,6 +77,19 @@ internal static unsafe partial class Program
         int checks = checkedReads;
         Check(entities.TryRead(held, out var copy) && copy == page.Items[1]);
         Check(entities.TryRead(held, out _) && checkedReads == checks + 2);
+        Check(entities.TryGetHealth(held, out int hp) && hp == 427);
+        schemaUnavailable = true;
+        Check(!entities.TryGetHealth(held, out hp) && hp == 0 && entities.TryRead(held, out _));
+        Check(entities.Enumerate().Items.Count == 2);
+        schemaUnavailable = false;
+        healthValue = 0;
+        Check(entities.TryGetHealth(held, out hp) && hp == 0);
+        healthValue = 427;
+        var stale = Capture();
+        occupant.Handle += 0x8000;
+        Check(!entities.TryGetHealth(stale, out _));
+        occupant.Handle -= 0x8000;
+        Check(!entities.TryGetHealth(stale, out _));
         removed = true;
         Check(!entities.TryRead(held, out _) && !entities.TryCapture(7, out _));
         removed = false;
@@ -77,6 +105,7 @@ internal static unsafe partial class Program
         held = Capture();
         ++occupant.Map;
         StartMap();
+        Check(!entities.TryGetHealth(held, out _));
         Check(!entities.TryRead(held, out _));
         held = Capture();
         ++occupant.Session;
@@ -103,8 +132,10 @@ internal static unsafe partial class Program
         Run("ds_entity_list", "npc_dota_creep_lane", "listed=1 next=64");
         Run("ds_entity_list", "32766", "listed=1 next=end");
         Run("ds_entity_hold", "7", "held index=7");
+        Run("ds_entity_health", "", "health=427");
         Run("ds_entity_check", "", "valid index=7");
         occupant.Handle += 0x8000;
+        Run("ds_entity_health", "", "health unavailable");
         Run("ds_entity_check", "", "held reference invalid");
         Run("ds_entity_hold", "7", "held index=7");
         Command("reload TestPlugin", "context collected", "Loaded TestPlugin");

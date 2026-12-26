@@ -130,6 +130,12 @@ public sealed class TestPlugin : IPlugin
     private static void RegisterEntityCommands(IPluginConsole console, ILogger log, IEntities entities)
     {
         EntityRef held = null;
+        console.AddCommand("ds_entity_health", "Read health from the held entity.", _ =>
+        {
+            if (held == null) log.Info("no held reference");
+            else if (entities.TryGetHealth(held, out int health)) log.Info($"health={health}");
+            else log.Info("health unavailable");
+        });
         console.AddCommand("ds_entity_hold", "Hold the current occupant of one index.", command =>
         {
             if (command.ArgCount != 2 || !int.TryParse(command.GetArg(1), out int index))

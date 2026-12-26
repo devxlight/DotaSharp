@@ -109,7 +109,8 @@ inline Reason CopyName(Address address, const Reader &read, char (&name)[256])
 }
 } // namespace detail
 
-inline Snapshot Lookup(const Layout &e, int index, const Reader &read, Address *system = nullptr) noexcept
+inline Snapshot Lookup(const Layout &e, int index, const Reader &read, Address *system = nullptr,
+                       Address *instance = nullptr) noexcept
 {
     if (index < 0 || unsigned(index) >= Layout::mask) return {Reason::Range};
     if (!e.consumer) return {Reason::Disabled};
@@ -129,6 +130,7 @@ inline Snapshot Lookup(const Layout &e, int index, const Reader &read, Address *
         if (reason != Reason::Ok || first != last) return {Reason::Changed};
         result.handle = first.handle;
         result.flags = first.flags;
+        if (instance) *instance = first.instance;
         return result;
     }
     catch (...) { return {Reason::Read}; }
@@ -198,10 +200,10 @@ public:
         return active && root;
     }
 
-    Snapshot Inspect(const Layout &e, int index, const Reader &read)
+    Snapshot Inspect(const Layout &e, int index, const Reader &read, Address *instance = nullptr)
     {
         Address current{};
-        auto result = Lookup(e, index, read, &current);
+        auto result = Lookup(e, index, read, &current, instance);
         if (!active || result.reason == Reason::Range) return result;
         // A failed root check breaks map continuity. A bad slot only retires that slot.
         if (root != current) Transition(current);
@@ -218,7 +220,7 @@ public:
     // Scan at most count indices, even when every slot is empty. A negative
     // result discards the entire page. A check never renews its issue time.
     int Query(const Layout &e, const Reader &read, int first, int count,
-              const Token *expected, Row *out, std::uint64_t now)
+              const Token *expected, Row *out, std::uint64_t now, Address *instance = nullptr)
     {
         if (!out || first < 0 || count < 1 || count > batch ||
             first > int(Layout::mask) - count || !Refresh(e, read)) return -1;
@@ -228,7 +230,7 @@ public:
         int used = 0;
         for (int i = first; i < first + count; ++i)
         {
-            auto result = Inspect(e, i, read);
+            auto result = Inspect(e, i, read, instance);
             if (!active || map != generation) return -1;
             if (!result.ClassName() || slots[i].revision == UINT64_MAX) continue;
             Token token{session, map, slots[i].revision, expected ? expected->issued : now, result.handle};

@@ -20,6 +20,7 @@
 #include <igameevents.h>
 #include "game_events.h"
 #include "entities.h"
+#include "schema_live.h"
 #include <type_traits>
 #include "version_gen.h"
 #include "hosting.h"
@@ -60,6 +61,8 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
     PluginId pluginId{};
     entities::Participants participants;
     entities::World world;
+    schema_reader::Cache healthCache;
+    static int ReadHealth(const entities::Token *token, int *out) noexcept;
     static int QueryEntities(int first, int count, const entities::Token *expected, entities::Row *out) noexcept;
     static int Deliver(int kind, int fields, int victim, int attacker, const char *ability);
     static bool ValidateEvent(IGameEvent *event);
@@ -128,6 +131,7 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
     void StartMap(std::string name, const char *source)
     {
         world.BeginMap();
+        healthCache = {};
         mapName = std::move(name);
         mapSource = source;
         events.Activate();
@@ -149,6 +153,7 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
         stats.levelShutdown.fetch_add(1, std::memory_order_relaxed);
         if (GetCurrentThreadId() != plugin_console::mainThread || !active) return;
         world.EndMap();
+        healthCache = {};
         events.Stop();
         ended = true;
         if (inMap) hosting::ServerEvent(hosting::Event::MapEnd);
@@ -244,6 +249,7 @@ public:
     }
     void PrintEntities() const;
     void PrintEntity(const CCommand &args);
+    void PrintSchema(const CCommand &args) const;
     void PrintClock();
     void PrintData() const;
     bool Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, bool late) override;
@@ -264,6 +270,7 @@ public:
         active = false;
         if (!hosting::Stop(LogLine)) { active = true; if (!ended) events.Activate(); return false; }
         world.EndSession();
+        healthCache = {};
         // Destroy the callback synchronously while this load's KHook service is alive.
         frame.Detach();
         frameTable = 0;
@@ -308,6 +315,46 @@ int DotaSharp::QueryEntities(int first, int count, const entities::Token *expect
                                   first, count, expected, out, GetTickCount64());
     }
     catch (...) { return -1; }
+}
+
+int DotaSharp::ReadHealth(const entities::Token *token, int *out) noexcept
+{
+    auto &plugin = g_DotaSharp;
+    if (!token || !out || GetCurrentThreadId() != plugin_console::mainThread || !plugin.active) return 0;
+    try
+    {
+        int status = 0;
+        auto error = schema_reader::WithSchema(plugin.data, [&](const schema_reader::Runtime &runtime) -> const char * {
+            status = runtime.ReadHealth(plugin.world, plugin.data.entities, *token, plugin.healthCache,
+                                        *out, [] { return GetTickCount64(); });
+            return nullptr;
+        });
+        if (error) plugin.healthCache = {};
+        return status;
+    }
+    catch (...) { return 0; }
+}
+
+void DotaSharp::PrintSchema(const CCommand &args) const
+{
+    if (args.ArgC() > 3) return LogLine("Usage: ds_schema [class] [field]");
+    try
+    {
+        const char *name = args.ArgC() > 1 ? args.Arg(1) : "CBaseEntity";
+        const char *key = args.ArgC() > 2 ? args.Arg(2) : "m_iHealth";
+        schema_reader::Description field;
+        auto error = schema_reader::WithSchema(data, [&](const schema_reader::Runtime &runtime) {
+            return runtime.Resolve(name, key, field);
+        });
+        if (error)
+        {
+            META_CONPRINTF("[DotaSharp] schema unavailable: %s\n", error);
+            return;
+        }
+        META_CONPRINTF("[DotaSharp] scope=server.dll class=%s field=%s offset=0x%X type=%s size=%u alignment=%u declaring=%s\n",
+                       name, key, field.offset, field.type.c_str(), field.size, field.alignment, field.declaring.c_str());
+    }
+    catch (...) { LogLine("schema unavailable"); }
 }
 
 int DotaSharp::Deliver(int kind, int fields, int victim, int attacker, const char *ability)
@@ -458,6 +505,8 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
         return false;
     }
     static const plugin_console::Builtin commands[] = {
+        {"ds_schema", "Resolve a server schema class and builtin field.",
+         [](const CCommandContext &, const CCommand &args) { g_DotaSharp.PrintSchema(args); }},
         {"ds_dotnet", "Print the DotaSharp hosting status.", Dotnet},
         {"ds_ping", "Send text to DotaSharp.Core.", Ping},
         {"ds_plugins", "Manage DotaSharp plugins: list | load | unload | reload", Plugins},
@@ -491,7 +540,7 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
     stats.Reset();
     PrintVersion();
     world.BeginSession();
-    hosting::Start(LogLine, GetVersion(), plugin_console::Call, QueryEntities);
+    hosting::Start(LogLine, GetVersion(), plugin_console::Call, QueryEntities, ReadHealth);
     clock = {};
     inMap = ended = warned = verified = false;
     ismm->AddListener(this, this);

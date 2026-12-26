@@ -26,6 +26,16 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
+- Milestone 10 slice 3 is implemented on ABI 8 for build 7052 only.
+  The installed build is still `25b8926` on ABI 7. Dota stayed closed
+  and this step changed no installed files. [Live checks](PLUGINS.md#milestone-10-slice-3-checks)
+  are pending on both local server modes. Use matching ABI 8 artifacts.
+  `ds_schema` probes the server scope and resolves a builtin field.
+  `ds_entity_health` uses TestPlugin's held reference. The reader requires
+  matching RTTI, a recognized slot 48 binding and a runtime signed int32
+  field declared on CBaseEntity. See [the 7052 evidence](ENTITIES.md#instance-binding-on-7052).
+  Local managed and plugin tests passed. Windows CI covers fake memory
+  and native hosting. No entity writes.
 - With Dota closed, installed `dotasharp-win64`, HelloPlugin and only
   TestPlugin from TestPlugins for `25b8926` (ABI 7) from
   [Windows CI run 51867764129](https://github.com/devxlight/DotaSharp/actions/runs/51867764129).

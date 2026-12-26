@@ -60,6 +60,14 @@ struct Entities
     static constexpr unsigned reject = 0x611;
 };
 
+struct Schema
+{
+    Module server;
+    std::uint32_t stamp{}, size{}, factory{}, system{}, systemTable{}, global{}, scopeTable{}, builtinTable{};
+    std::uint32_t globalMethod{}, findScope{}, ready{}, findClass{}, byId{}, byName{}, sizeMethod{};
+    std::uint32_t cell{}, baseEntity{}, bindingSlot{}, helper{}, baseRtti{};
+};
+
 struct Result
 {
     std::map<std::string, Entry> entries;
@@ -71,6 +79,8 @@ struct Result
     std::uint32_t mapNameOffset = 0;
     std::string mapNameError = "unresolved";
     std::string eventError = "unresolved";
+    Schema schema;
+    std::string schemaError = "unresolved";
 };
 
 std::string ReadMapName(Address globals, std::uint32_t offset, const Reader &read);

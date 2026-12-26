@@ -28,9 +28,10 @@ internal static unsafe partial class Program
             TestPlugins();
             return;
         }
-        Check(sizeof(Api) == 48 && sizeof(EntityToken) == 40 && sizeof(EntityRow) == 296 && Init(null) == 1);
+        Check(sizeof(Api) == 56 && sizeof(EntityToken) == 40 && sizeof(EntityRow) == 296 && Init(null) == 1);
         byte* version = stackalloc byte[2] { 118, 51 };
-        Api api = new() { Version = 1, Size = 48, Log = &Log, Console = Bridge, QueryEntities = EntityBridge, MainThreadId = Framework.GetCurrentThreadId(),
+        Api api = new() { Version = 1, Size = 56, Log = &Log, Console = Bridge, QueryEntities = EntityBridge,
+                          ReadHealth = HealthBridge, MainThreadId = Framework.GetCurrentThreadId(),
                           FrameworkVersion = version, VersionLength = 2 };
         Check(Init(&api) == 1);
         api.Version = 3;
@@ -44,12 +45,19 @@ internal static unsafe partial class Program
         Check(Init(&api) == 1);
         api.Size = 48;
         Check(Init(&api) == 1);
-        api.Version = 8;
-        Check(Init(&api) == 1);
         api.Version = 7;
-        api.Size = 47;
         Check(Init(&api) == 1);
-        api.Size = 48;
+        api.Size = 56;
+        Check(Init(&api) == 1);
+        api.Version = 9;
+        Check(Init(&api) == 1);
+        api.Version = 8;
+        api.Size = 55;
+        Check(Init(&api) == 1);
+        api.Size = 56;
+        api.ReadHealth = 0;
+        Check(Init(&api) == 1);
+        api.ReadHealth = HealthBridge;
         api.QueryEntities = 0;
         Check(Init(&api) == 1);
         api.QueryEntities = EntityBridge;
@@ -66,7 +74,7 @@ internal static unsafe partial class Program
         DotaSharp.API.EntityRef previous = null;
         for (int i = 0; i < 5; i++)
         {
-            api.Size = (uint)(48 + i);
+            api.Size = (uint)(56 + i);
             Check(Init(&api) == 0 && Init(&api) == 3);
             var services = Bootstrap.Services;
             Check(services.Version == "v3" && services.IsMainThread);
@@ -102,6 +110,7 @@ internal static unsafe partial class Program
             }
             Check(Stop() == 0 && Stop() == 3 && Ping(null, 0) == 3);
             Check(!services.Entities.TryRead(previous, out _) && services.Entities.Enumerate() == null);
+            Check(!services.Entities.TryGetHealth(previous, out _));
             Check(Values.Count == 0 && Bootstrap.Services == null && !services.IsMainThread);
             try { logger.Error("stale"); }
             catch (ObjectDisposedException) { continue; }

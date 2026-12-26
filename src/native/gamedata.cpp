@@ -91,6 +91,7 @@ Result Pending(const char *error = "")
     result.error = error;
     result.eventError = error;
     result.entityError = error;
+    result.schemaError = error;
     result.mapNameError = error;
     for (auto name : numbers) result.entries.try_emplace(name);
     for (auto name : signatures) result.entries.try_emplace(name);
@@ -116,7 +117,7 @@ bool Identifier(const std::string &name)
            name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == std::string::npos;
 }
 
-enum class Group { Timers, Events, Map, Entities };
+enum class Group { Timers, Events, Map, Entities, Schema };
 
 // Only the selected profile contributes entries. A duplicate key never overrides.
 std::string Select(std::string_view text, const Module &engine, const Module &server,
@@ -132,7 +133,8 @@ std::string Select(std::string_view text, const Module &engine, const Module &se
         Words w;
         for (std::string token; row >> token;) w.push_back(token);
         if (w.empty()) continue;
-        const auto owner = w[0].starts_with("entity_") ? Group::Entities :
+        const auto owner = w[0].starts_with("schema_") ? Group::Schema :
+                           w[0].starts_with("entity_") ? Group::Entities :
                            w[0].starts_with("event_") ? Group::Events :
                            w[0].starts_with("map_") ? Group::Map : Group::Timers;
         if (version && profile && w[0] != "build" && owner != group) continue;
@@ -164,6 +166,13 @@ std::string Select(std::string_view text, const Module &engine, const Module &se
         {
             if (w[0] != "map_name" || !records.emplace("map_name", std::move(w)).second)
                 return "duplicate or unknown map record";
+            continue;
+        }
+        if (group == Group::Schema)
+        {
+            auto key = w.front();
+            if (records.size() >= 3 || !records.emplace(key, std::move(w)).second)
+                return "duplicate or extra schema record";
             continue;
         }
         if (group == Group::Entities)
@@ -326,6 +335,34 @@ bool TableType(const Module &m, Address table, const char *name, const Reader &r
            read(locator, col, sizeof(col)) && col[0] == 1 && !col[1] && !col[2] &&
            col[5] == locator - m.base && m.data.Contains(col[3], 16 + length) &&
            read(m.base + col[3] + 16, type, length) && !std::strcmp(type, name);
+}
+
+std::string ResolveSchema(std::string_view text, const Module &engine, const Module &server, Result &out)
+{
+    Records records;
+    auto error = Select(text, engine, server, records, out, Group::Schema);
+    if (!error.empty()) return error;
+    Schema s{server};
+    auto parse = [&](const char *key, std::initializer_list<std::uint32_t *> fields) {
+        const auto &words = records[key];
+        if (words.size() != fields.size() + 1) return false;
+        size_t i = 1;
+        for (auto field : fields)
+            if (!Hex(words[i++], *field) || !*field) return false;
+        return true;
+    };
+    if (!parse("schema_module", {&s.stamp, &s.size, &s.factory, &s.system, &s.systemTable,
+                                 &s.global, &s.scopeTable, &s.builtinTable}) ||
+        !parse("schema_methods", {&s.globalMethod, &s.findScope, &s.ready, &s.findClass,
+                                  &s.byId, &s.byName, &s.sizeMethod}) ||
+        !parse("schema_binding", {&s.cell, &s.baseEntity, &s.bindingSlot, &s.helper, &s.baseRtti}))
+        return "missing or invalid schema records";
+    if (s.cell % 8 || s.baseEntity % 8 || s.bindingSlot != 48 ||
+        !server.data.Contains(s.cell, 8) || !server.data.Contains(s.baseEntity, 112) ||
+        !server.code.Contains(s.helper, 10) || !server.constants.Contains(s.baseRtti, 28))
+        return "invalid schema binding";
+    out.schema = s;
+    return {};
 }
 
 std::string ResolveEntities(std::string_view text, const Module &engine, Code &code,
@@ -531,6 +568,7 @@ Result Resolve(std::string_view text, const Module &engine, const Module &server
     Result out = Pending();
     Records records;
     Code engineCode{engine}, serverCode{server};
+    out.schemaError = ResolveSchema(text, engine, server, out);
     out.entityError = ResolveEntities(text, engine, serverCode, read, out);
     out.mapNameError = ResolveMapName(text, engineCode, server, read, out);
     out.eventError = ResolveEvents(text, engine, serverCode, read, out);

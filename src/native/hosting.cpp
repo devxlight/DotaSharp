@@ -23,8 +23,9 @@ namespace
         uint32_t mainThreadId;
         Console console;
         Query query;
+        Health health;
     };
-    static_assert(sizeof(NativeApi) == 48);
+    static_assert(sizeof(NativeApi) == 56);
     using ManagedCommand = int (*)(const char *, uint32_t);
     ManagedCommand pingCore = nullptr;
     ManagedCommand pluginsCore = nullptr;
@@ -84,7 +85,7 @@ int Plugins(const char *text) noexcept
     return pluginsCore(text, text ? static_cast<uint32_t>(strnlen_s(text, 4097)) : 0);
 }
 
-void Start(Log log, const char *version, Console console, Query query) noexcept
+void Start(Log log, const char *version, Console console, Query query, Health health) noexcept
 {
     if (shutdownCore)
         return;
@@ -188,8 +189,8 @@ void Start(Log log, const char *version, Console console, Query query) noexcept
     if (rc != 0 || !notification)
         return Fail(log, "ABI mismatch: cannot bind GameNotification", rc);
 
-    const NativeApi api{7, sizeof(NativeApi), log, version,
-                        static_cast<uint32_t>(strlen(version)), GetCurrentThreadId(), console, query};
+    const NativeApi api{8, sizeof(NativeApi), log, version,
+                        static_cast<uint32_t>(strlen(version)), GetCurrentThreadId(), console, query, health};
     rc = reinterpret_cast<Initialize>(init)(&api);
     if (rc != 0)
         return Fail(log, rc == 1 ? "native/managed ABI mismatch" : "managed Initialize failed", rc);
@@ -198,7 +199,7 @@ void Start(Log log, const char *version, Console console, Query query) noexcept
     pingCore = reinterpret_cast<ManagedCommand>(ping);
     notifyCore = reinterpret_cast<Notification>(notification);
     eventCore = reinterpret_cast<ManagedEvent>(serverEvent);
-    strcpy_s(status, "active (DotaSharp.Core, ABI 7)");
+    strcpy_s(status, "active (DotaSharp.Core, ABI 8)");
 }
 
 bool Stop(Log log) noexcept

@@ -41,7 +41,8 @@ internal static unsafe partial class Program
             string bad = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "Bad")).FullName, "Bad.dll");
             File.WriteAllText(bad, "invalid");
             byte version = 49;
-            Api api = new() { Version = 7, Size = 48, Log = &Log, Console = Bridge, QueryEntities = EntityBridge, MainThreadId = Framework.GetCurrentThreadId(),
+            Api api = new() { Version = 8, Size = 56, Log = &Log, Console = Bridge, QueryEntities = EntityBridge,
+                              ReadHealth = HealthBridge, MainThreadId = Framework.GetCurrentThreadId(),
                               FrameworkVersion = &version, VersionLength = 1 };
             Lines.Clear();
             Check(Init(&api) == 0);
@@ -64,6 +65,7 @@ internal static unsafe partial class Program
             Command("reload Beta", "unload second", "context collected", "load second");
             var replacement = (IFramework)AppContext.GetData("scope");
             Check(!oldScope.Entities.TryRead(saved, out _) && !replacement.Entities.TryRead(saved, out _));
+            Check(!oldScope.Entities.TryGetHealth(saved, out _) && !replacement.Entities.TryGetHealth(saved, out _));
             Check(replacement.Entities.TryCapture(7, out _));
             for (int i = 0; i < 10; i++)
             {

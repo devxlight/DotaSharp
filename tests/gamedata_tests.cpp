@@ -2,6 +2,7 @@
 #include <windows.h>
 #include "gamedata.h"
 #include "entities.h"
+#include "schema_tests.h"
 #include <fstream>
 #include <sstream>
 #include <cassert>
@@ -416,6 +417,19 @@ event_signature server.dll 48 8D 0D ?? ?? ?? ?? 49 8B 04 38 45 8B 44 38 08 48 85
         assert(result.entityError.empty() && result.entities.consumer == image.base + 0x328);
     }
     const auto good = resolve(all + group);
+    const std::string schemaRecords =
+        "schema_module 0x3 0x1000 0x100 0x200 0x300 0x400 0x500 0x600\n"
+        "schema_methods 0x110 0x120 0x130 0x140 0x150 0x160 0x170\n"
+        "schema_binding 0x340 0x380 0x30 0x140 0x680\n";
+    assert(resolve(all + group + schemaRecords).schemaError.empty());
+    for (auto bad : {std::string{}, schemaRecords + schemaRecords, std::string("schema_module bad\n"),
+                     schemaRecords.substr(0, schemaRecords.find("schema_binding"))})
+    {
+        auto result = resolve(all + group + bad);
+        assert(!result.schemaError.empty() && !result.schema.system);
+        assert(result.entities.consumer && result.events.Valid(read) && result.timers.target && result.mapNameOffset);
+    }
+    assert(resolve(timers + schemaRecords + "entity_root bad\n").schemaError.empty());
     assert(good.entityError.empty() && good.entities.table == image.base + 0x620);
     assert(good.mapNameError.empty() && good.mapNameOffset == 0x60);
     assert(good.error.empty() && good.eventError.empty() && good.timers.target);
@@ -589,6 +603,7 @@ void TestImage()
 
 int main()
 {
+    TestSchema();
     TestImage();
     TestResolver();
     TestMapName();

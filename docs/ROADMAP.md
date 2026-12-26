@@ -116,9 +116,11 @@ the shared address resolver. The milestone numbers below remain stable.
     kills 18/18 and timers PASS. Dedicated reported three registrations
     and timers PASS, with kills 0/0 before any kill and kill logs later.
     Live reuse of the same index by a new occupant remains pending and
-    has offline test coverage. Later slices will resolve
-    field types at runtime, read a known field and verify a supported
-    write on a test entity. Reject mismatched types and stale handles.
+    has offline test coverage.
+    Slice 3 implements runtime server schema diagnostics and the typed
+    `TryGetHealth` read on ABI 8 for build 7052. [Local listen and dedicated
+    checks](PLUGINS.md#milestone-10-slice-3-checks) are pending. Slice 4
+    remains a proposal for a supported write and replication check.
 11. **Player management.** Track connect, authentication, team, hero,
     disconnect and reconnect. Verify targeting, bot handling and messaging.
     Slot reuse must never transfer identity or state to another player.

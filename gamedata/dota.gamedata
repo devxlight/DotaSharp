@@ -2,6 +2,13 @@ dotasharp 1
 # Platform and module TimeDateStamp / SizeOfImage pairs
 build win64 engine2.dll 0x6B25CA1E 0x972000 server.dll 0x6B2C2738 0x6CFC000
 
+# schemasystem.dll stamp, image size, factory, singleton, system table, global scope, scope and builtin tables
+schema_module 0x6B1050DB 0x74000 0x33190 0x6A920 0x52E98 0x672E0 0x52FF0 0x532C0
+# System slots 11,13,26, scope slots 2,24,25, builtin slot 3 (target RVAs)
+schema_methods 0xCF60 0xCF70 0x9560 0x11EC0 0xC080 0xBFA0 0x8D30
+# Server interface cell, CBaseEntity descriptor, dynamic binding slot, primary binding helper, RTTI base descriptor
+schema_binding 0x6426E60 0x5745840 0x30 0x35993A0 0x4FB2828
+
 frame_slot 0x14
 frame_rva 0x23D0330
 # Configured value and position of the corroborating instruction operand

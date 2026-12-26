@@ -19,6 +19,9 @@ public interface IEntities
     bool TryCapture(int index, [NotNullWhen(true)] out EntityRef? reference);
     bool TryRead(EntityRef reference, [NotNullWhen(true)] out EntitySnapshot? snapshot);
 
+    /// <summary>Reads signed CBaseEntity.m_iHealth. Only use health when the result is true.</summary>
+    bool TryGetHealth(EntityRef reference, out int health);
+
     /// <summary>Scans up to 64 indices. Null means unavailable. The optional name is an exact match.</summary>
     EntityPage? Enumerate(int startIndex = 0, string? designerClassName = null);
 }

@@ -1,8 +1,9 @@
 # Milestone 10 — entities and schema
 
-Slice 1 passed local listen and dedicated checks on ABI 6. Slice 2 is
-implemented in ABI 7 and awaits live verification. Slices 3 and 4 remain
-design only. The first slice answers one question during
+Slices 1 and 2 passed local listen and dedicated checks on ABI 6 and 7.
+Live slot reuse remains pending. Slice 3 is implemented on ABI 8 for
+7052 and awaits live verification. Slice 4 remains design only.
+The first slice answers one question during
 `entity_killed`. Which designer class, if any, currently occupies each
 reported index? Return a copied answer or an explicit absence. Keep the
 original event and its nullable indices even if every lookup fails.
@@ -223,7 +224,61 @@ has an encoded type word at +8 and a 32-bit offset 0x2D0 at +0x10.
 offset.** Binding must have finished. The live type and inheritance
 graph have not been inspected.
 
-### Proposed read and live checks
+### Instance binding on 7052
+
+Rechecked server.dll SHA-256
+`A56F3756D6D40DF8D4A46B805EFE6180D3C718FB3B794022E709EEAE6A55339C`
+and the schema hash above. The SDK's `entity2/entityinstance.h` places
+`SchemaMetaInfoHandle_t<CSchemaClassInfo> Schema_DynamicBinding()` at
+slot 48 (+0x180). These server RVAs link three primary tables to their
+own schema descriptors independently of the designer string.
+
+| MSVC RTTI class | Table | Locator | Slot 48 target | Descriptor |
+| --- | --- | --- | --- | --- |
+| CDOTA_BaseNPC_Creep_Lane | 0x4E2AA68 | 0x5265D88 | 0x2DD6450 | 0x59E3AA0 |
+| CDOTA_Unit_Hero_Axe | 0x3D8B060 | 0x5098BF0 | 0x144A300 | 0x57F0D50 |
+| CDOTA_BaseNPC | 0x4E26398 | 0x5265430 | 0x2DD6350 | 0x59E3510 |
+
+Each 33-byte target saves caller result storage from RDX, loads the
+descriptor into RDX with a RIP-relative LEA at +9, passes the storage
+as RCX and calls 0x35993A0 at +19. That helper copies [RDX] to [RCX].
+The target returns the storage address in RAX. The reader checks and
+decodes the code bytes without executing the entity method. Other
+forms fail closed. For example, CBaseEntity's own 0x2387670 uses an
+extra call and an indirect load.
+
+The lane creep and Axe RTTI arrays at 0x5265DD0 and 0x5098C30 both
+include CBaseEntity descriptor 0x4FB2828 with displacement zero and
+virtual base pointer displacement -1. Their schema chains pass through
+CDOTA_BaseNPC_Additive, CDOTA_BaseNPC, NextBotCombatCharacter,
+CBaseCombatCharacter, CBaseAnimatingOverlay, CBaseAnimatingActivity,
+CBaseModelEntity and CBaseEntity to CEntityInstance. The adjustments
+are zero and only CBaseEntity declares `m_iHealth`. Server debug output
+at 0x5B3691 calls 0x23770D0, which reads EAX from [RCX+0x2D0]. The
+caller passes that value to `Health: %d`. This corroborates the field
+in the offline descriptor. No gameplay offset is shipped.
+
+Additional schemasystem.dll checks on 7052 follow.
+
+- System slot 11 at 0xCF60 returns global scope 0x672E0. Slot 26 at
+  0x9560 reads the readiness byte at +0x189. At 0xD0DF the global
+  and module name feed the constructor at 0xD550, which installs table
+  0x52FF0, copies the name to +8 at 0xD9D1 and stores global at +0x108.
+  Scope slot 25 at 0xBFA0 forwards to slot 24 at 0xC080. Its miss path
+  can search the global scope. Both tables and targets are checked.
+- Registration stores the chosen scope at class+0x50 at 0x25B4B and
+  the result of scope slot 0 as the primary binding at +0 at 0x25BB2.
+  The base loop at 0xBBE2 uses count +0x29, pointer +0x38 and 16-byte
+  records. 0x25810 updates each base's class pointer at +8.
+- The constructor at 0xD57E initializes 14 builtin objects at +0x118
+  with stride 0x28 and table 0x532C0. 0x8D5A checks category 0 and
+  atomic category 5. 0xDF45 forwards local builtin requests to global.
+  At 0xE0AA the int32 entry receives name `int32`, owner global, ID 7
+  at +0x20 and size 4 at +0x24. The adjacent uint32 entry has ID 8.
+  Use the observed offsets for these members. The SDK declarations
+  alone do not account for the padding before the ID.
+
+### Runtime checks
 
 Obtain CreateInterface from the already loaded, fingerprinted schema
 module. Require the exact interface, expected table and targets. Compare
@@ -242,15 +297,17 @@ both declaring and concrete classes. Reject unsupported pointers,
 containers, bitfields and nested paths. Cache validated descriptions by
 module build, scope, class and generation. Clear them on teardown.
 
-The designer string does not prove a C++ type. The instance-to-schema
-binding path remains **unverified**. Establish it independently before
-allowing reads (for example by validating a concrete server vtable and
-RTTI base chain against the live schema on a controlled unit). Until
-then expose schema diagnostics only. A candidate first method is
-`TryGetHealth(EntityRef, out int)`. Compare live CBaseEntity.m_iHealth
-with a known unit's server health before and after controlled damage.
-Test a non-entity class, a wrong field type, unknown field, stale reference
-and failed schema resolution. No failed read should masquerade as zero.
+Require the exact server descriptor, self-primary binding, matching
+scope lookup and class name. Only a terminal CEntityInstance base may
+use global scope. Limit walks to 32 classes, 2048 fields per class,
+8192 fields total, 1 MiB per class and 127-byte identifiers. Diagnostics
+support int32, uint32, float32 and bool. Health additionally requires
+the primary RTTI base above, zero base adjustments and signed int32.
+The single-entry cache stores a verified field location for the module
+pair, scope, concrete class, session and map generation. Recheck the chain,
+field and type on hits. Revalidate the entity token, instance and table
+around the read. Runtime scope spelling, binding availability, actual
+health and recovery across reloads need [live tests](PLUGINS.md#milestone-10-slice-3-checks).
 
 ## Slice 4 — one reversible networked change
 
@@ -295,7 +352,8 @@ client is available, leave replication pending. Multiplayer remains blocked.
 The [shipped entity group](GAMEDATA.md#read-only-entity-group) implements
 the first two slices. The table below describes the original design groups.
 The shipped profile combines lookup and identity geometry in `entity_layout`
-and uses six separate signatures. Schema and network records remain proposals.
+and uses six separate signatures. The [schema group](GAMEDATA.md#runtime-schema-group)
+ships with slice 3. Network records remain proposals.
 Require a separate schema PE pair only for schema work.
 
 | Group | Proposed data and checks |
