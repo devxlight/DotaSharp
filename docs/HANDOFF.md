@@ -81,9 +81,19 @@ Testing is limited to a local server.
     1260 was held and returned `health=620`. The user did not report
     the installed hash after restoration or compare 620 with the
     on-screen value.
-  - Dedicated schema failure isolation, both dedicated negative probes
-    and the independent dedicated health comparison remain pending.
-    The dedicated console reports `script` as unknown.
+  - The user reported dedicated isolation and both negative probes passed
+    on 7052, `197250c`. With original gamedata, CBaseEntity.m_iHealth
+    resolved at 0x2D0 before and after the probes. CTakeDamageInfo
+    returned `wrong class scope` and m_CBodyComponent returned
+    `unsupported field type`. With `no-schema.gamedata` all 12
+    `ds_gamedata` entries resolved, `ds_schema` reported
+    `missing or invalid schema records`, `ds_entity_list 0` showed only
+    worldent, timers passed and state events were 6/6. Kill and ability
+    events were both 0/0 and unexercised. The user restored the original
+    and reported installed SHA-256
+    `57CB3166692206E544BF7D9B680354E8E58439BBCA369A80AB77B91948630957`.
+    Independent dedicated health comparison remains pending. The
+    dedicated console reports `script` as unknown.
   `ds_schema` probes the server scope and resolves a builtin field.
   `ds_entity_health` uses TestPlugin's held reference. The reader requires
   matching RTTI, a recognized slot 48 binding and a runtime signed int32
@@ -175,9 +185,9 @@ Testing is limited to a local server.
   [flag evidence](ENTITIES.md#lifecycle-flags-on-7052). Reject mask
   0x611 includes bit 0 as a precaution. Its SDK serial correction is
   unverified.
-- The user reports that the Game Coordinator requests build 7056 while
+- The user reports that the Game Coordinator now requests build 7057 while
   the local game runs 7052. The offline evidence applies only to 7052.
-  See [the record-by-record port estimate](ENTITIES.md#porting-to-7056).
+  The [earlier port estimate](ENTITIES.md#porting-to-7056) concerned 7056.
 - With Dota closed, installed `dotasharp-win64`, HelloPlugin and only
   TestPlugin from TestPlugins into the game path above from
   [run 51842557560](https://github.com/devxlight/DotaSharp/actions/runs/51842557560)

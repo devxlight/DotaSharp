@@ -151,8 +151,16 @@ the shared address resolver. The milestone numbers below remain stable.
     at index 1260 returned `health=620`. The installed hash after
     restoration and an on-screen comparison for 620 were unreported.
 
-    Dedicated schema failure isolation, both dedicated negative probes
-    and independent dedicated health comparison remain pending. The
+    On dedicated 7052, `197250c`, the user reported CBaseEntity.m_iHealth
+    at 0x2D0 before and after the expected `wrong class scope` and
+    `unsupported field type` results. With `no-schema.gamedata`, 12
+    gamedata entries resolved, schema reported `missing or invalid schema
+    records`, page 0 listed only worldent, timers passed and state events
+    reached 6/6. Kills and abilities stayed 0/0 (unexercised). The user
+    restored the original file and reported installed SHA-256
+    `57CB3166692206E544BF7D9B680354E8E58439BBCA369A80AB77B91948630957`.
+    The GC now requests 7057 while the installation remains 7052.
+    Independent dedicated health comparison remains pending. The
     dedicated console reports `script` as unknown. Slice 4
     remains a proposal for a supported write and replication check.
 11. **Player management.** Track connect, authentication, team, hero,
