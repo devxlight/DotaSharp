@@ -5,6 +5,7 @@
   chat that leads the project) talks to the user in Persian. Codex and any other
   coding agent must always reply in English. All prompts, code, comments, logs,
   docs and commit messages are in English.
+- Every prompt the planning assistant gives the user for Codex must state the exact model and reasoning effort to use, chosen from the models the user's Codex currently offers. Ask the user for the current list if it is unknown or may have changed.
 - Do not ask for approval between steps. Give one step, wait for the result, check it, then give the next one.
 - Keep this file current after every step, including test results, so a new chat with another model or account can continue from it.
 - Put every command I must enter separately in its own code block.
