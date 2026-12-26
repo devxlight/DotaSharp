@@ -44,9 +44,32 @@ Testing is limited to a local server.
     835 after Meta reload. A held lane creep read 300 and became
     unavailable about two minutes later. TestPlugin reload left no
     hold, and timers passed.
-  - Independent dedicated health comparison remains pending because
-    `script` is unknown there. The CTakeDamageInfo and m_CBodyComponent
-    negative cases and schema failure isolation remain pending.
+  - The user reported that listen schema failure isolation passed on
+    build 7052, `197250c` (ABI 8, `ds_version` showed `197250c1fce0`).
+    With `no-schema.gamedata` (only `schema_module` removed), all 12
+    `ds_gamedata` entries resolved. `ds_schema` reported
+    `schema unavailable: missing or invalid schema records`.
+    `ds_entity` and `ds_entity_hold` worked for Juggernaut at index 1251.
+    `ds_entity_health` printed `health unavailable`, and `ds_entity_check`
+    stayed valid. `ds_entity_list 0` listed two entries (`worldent` and
+    `dota_player_controller`) with `next=64`. A kill log included both
+    participant names. `ds_clock` showed the hook installed,
+    `unreadable=0` and `invalid=0`. `ds_test_timers` passed. `ds_events`
+    showed three registrations and native/managed counts of 8/8 state
+    changes, 54/54 kills and 0/0 ability casts.
+  - After the instructions to quit Dota, restore `original.gamedata`
+    and restart, the user reported both listen negative probes passed.
+    `ds_schema` resolved `CBaseEntity.m_iHealth` at 0x2D0 as int32,
+    size 4, alignment 4, declared by CBaseEntity, before and after the
+    probes. `ds_schema CTakeDamageInfo m_iHealth` returned unavailable
+    with `wrong class scope`. `ds_schema CBaseEntity m_CBodyComponent`
+    returned unavailable with `unsupported field type`. Lina at index
+    1260 was held and returned `health=620`. The user did not report
+    the installed hash after restoration or compare 620 with the
+    on-screen value.
+  - Dedicated schema failure isolation, both dedicated negative probes
+    and the independent dedicated health comparison remain pending.
+    The dedicated console reports `script` as unknown.
   `ds_schema` probes the server scope and resolves a builtin field.
   `ds_entity_health` uses TestPlugin's held reference. The reader requires
   matching RTTI, a recognized slot 48 binding and a runtime signed int32
@@ -58,8 +81,9 @@ Testing is limited to a local server.
   `no-schema.gamedata` in the same folder removes only the
   `schema_module` record. Its SHA-256 is
   `2E294BD92CCF67B1E7824A925F9F5E0D3FCDDFD4C34ED46924A91FA1D8423701`.
-  Installed this variant with Dota closed for the schema failure isolation
-  check and verified the installed SHA-256 against the variant.
+  The listen isolation run used this variant after its installed
+  SHA-256 was verified. The follow-up listen run resolved schema again
+  after the restore instructions, with the installed hash unreported.
 - With Dota closed, installed `dotasharp-win64`, HelloPlugin and only
   TestPlugin from TestPlugins for `25b8926` (ABI 7) from
   [Windows CI run 51867764129](https://github.com/devxlight/DotaSharp/actions/runs/51867764129).

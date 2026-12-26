@@ -126,10 +126,34 @@ the shared address resolver. The milestone numbers below remain stable.
     after Meta reload. Dedicated resolved 0x2D0 and read Pudge at 692,
     then 882 and 835 after Meta reload. A held lane creep read 300 and
     became unavailable about two minutes later. TestPlugin reload
-    cleared the hold and timers passed. Independent dedicated comparison
-    remains pending because `script` is unknown there. CTakeDamageInfo,
-    m_CBodyComponent and schema failure isolation checks remain pending.
-    Slice 4
+    cleared the hold and timers passed.
+
+    The user reported that listen schema failure isolation passed on
+    build 7052, `197250c` (ABI 8, `ds_version` showed `197250c1fce0`).
+    With only `schema_module` removed, all 12 `ds_gamedata` entries
+    resolved and `ds_schema` reported
+    `schema unavailable: missing or invalid schema records`.
+    Juggernaut at index 1251 was inspectable and could be held. Health
+    was unavailable and the hold stayed valid. `ds_entity_list 0`
+    listed `worldent` and `dota_player_controller` with `next=64`.
+    A kill log included both participant names. The clock hook was
+    installed with `unreadable=0` and `invalid=0`, and timers passed.
+    All three events were registered, with native/managed counts of
+    8/8 state changes, 54/54 kills and 0/0 casts.
+
+    In the follow-up listen run after the restore instructions,
+    `ds_schema` resolved `CBaseEntity.m_iHealth` at 0x2D0 as int32,
+    size 4, alignment 4, declared by CBaseEntity, before and after both
+    negative probes. `ds_schema CTakeDamageInfo m_iHealth` returned
+    unavailable with `wrong class scope`, and
+    `ds_schema CBaseEntity m_CBodyComponent` returned unavailable with
+    `unsupported field type`. Both probes passed on listen. A held Lina
+    at index 1260 returned `health=620`. The installed hash after
+    restoration and an on-screen comparison for 620 were unreported.
+
+    Dedicated schema failure isolation, both dedicated negative probes
+    and independent dedicated health comparison remain pending. The
+    dedicated console reports `script` as unknown. Slice 4
     remains a proposal for a supported write and replication check.
 11. **Player management.** Track connect, authentication, team, hero,
     disconnect and reconnect. Verify targeting, bot handling and messaging.
