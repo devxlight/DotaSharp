@@ -26,9 +26,14 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
+- With Dota closed, installed `dotasharp-win64`, HelloPlugin and only
+  TestPlugin from TestPlugins for `197250c` (ABI 8).
+  All 14 installed files matched their artifact SHA-256 hashes.
+  The replacement `dota.gamedata` SHA-256 is
+  `57CB3166692206E544BF7D9B680354E8E58439BBCA369A80AB77B91948630957`.
+  ThrowingPlugin was absent. [Windows CI run 51875871691](https://github.com/devxlight/DotaSharp/actions/runs/51875871691)
 - Milestone 10 slice 3 is implemented on ABI 8 for build 7052 only.
-  The installed build is still `25b8926` on ABI 7. Dota stayed closed
-  and this step changed no installed files. [Live checks](PLUGINS.md#milestone-10-slice-3-checks)
+  [Live checks](PLUGINS.md#milestone-10-slice-3-checks)
   are pending on both local server modes. Use matching ABI 8 artifacts.
   `ds_schema` probes the server scope and resolves a builtin field.
   `ds_entity_health` uses TestPlugin's held reference. The reader requires
