@@ -26,6 +26,20 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
+- Milestone 11a now covers all cosmetic slots. [COSMETICS.md](COSMETICS.md)
+  records the offline Windows 7052 research, checklist and proposed live
+  probes for both local modes. Server, engine2 and schemasystem PE pairs
+  match gamedata. Client has no profile. The installed archive yielded
+  26,809 item definitions, 32 player slots and 1,553 slot rows across
+  128 heroes. Definition counts include defaults and expired entries.
+  The first proposed slice reads a hero's wearable handles, owner,
+  definition and style and compares them with the EconItems table.
+  Mode HUD, music, announcer, weather and team versus fields offer other
+  leads. No cosmetic change, rendering, audience scope or entitlement
+  behavior was tested. Server control of every category remains unproven.
+  See the [implementation order](COSMETICS.md#recommended-sequence)
+  and [Valve rules](COSMETICS.md#valve-rules-and-release-boundary).
+  Research only. No framework, ABI, gamedata or installation changes.
 - With Dota closed, installed `dotasharp-win64`, HelloPlugin and only
   TestPlugin from TestPlugins for `197250c` (ABI 8).
   All 14 installed files matched their artifact SHA-256 hashes.

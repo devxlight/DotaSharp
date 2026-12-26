@@ -159,14 +159,29 @@ the shared address resolver. The milestone numbers below remain stable.
     disconnect and reconnect. Verify targeting, bot handling and messaging.
     Slot reuse must never transfer identity or state to another player.
 
-**Milestone 11a. Hero cosmetics (skin changing).** Planning only. Depends
-on milestone 10 schema, enumeration and write slices and milestone 11
-player ownership. First, list one hero's wearable entities and their item
-definition indexes using read-only inspection. Then change one item on a
-local `-insecure` server and confirm that the client displays it. Whether
-changing the index is sufficient or entity creation and model precaching
-are needed remains unknown. Valve's server rules may restrict granting
-items a player does not own. Keep testing local.
+**Milestone 11a. Cosmetics for players and game objects.**
+[Build 7052 offline research](COSMETICS.md) complete. Implementation
+and live verification pending. Target an optional server plugin on
+local LAN listen and dedicated servers. The framework supplies generic
+typed reads, ownership, lifecycle, resources, supported replicated
+operations and recipient filtering. The plugin handles item selection,
+eligibility, compatibility, scope, restoration and diagnostics.
+
+Cover all hero slots, styles, gems, arcanas, personas, summons, effects
+and particles, couriers and their parts, wards, effigies, towers, lane
+and siege creeps, Ancients, Roshan and Tormentors. Track all player slots
+including terrain, weather, music, announcers, mega-kills, banners, HUD,
+versus scenes, cursor and loading screens, plus emoticons. Preserve the
+distinction between per-player, team, shared and client-only behavior.
+Keep unsupported choices explicit.
+
+First extend milestone 10 reads to compare one hero's wearable handles,
+owner, item definitions and styles with the EconItems table. Require
+milestone 11 identity for targeting and independently verified writes
+and precache before a reversible local weapon test. Check a stock client
+on each host type. Re-equip, attachment creation, client caches and
+per-viewer control remain open. Respect [Valve rules](COSMETICS.md#valve-rules-and-release-boundary).
+Keep testing local with eligible items only. No account or client changes.
 
 12. **Hooks.** Verify a Dota-specific pre/post hook with known arguments,
     ordering and return behavior. Test exceptions, removal during dispatch,

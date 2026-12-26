@@ -4,6 +4,20 @@ This study covers server-side cosmetics on local LAN listen and dedicated
 servers. Offline evidence establishes data and code paths. Rendering,
 recipient scope and persistence require live observations.
 
+**Conclusion for build 7052.** A server plugin has several promising
+inputs. No single verified operation equips everything for any viewer.
+Start by reading one Axe weapon, comparing its wearable with the
+EconItems table and checking who supplied the loadout. Keep selection
+policy in the optional plugin. Do not promise arbitrary per-player
+changes to shared mode state, client UI or inventory.
+
+| Question | Where to look |
+|---|---|
+| What can be selected in the data? | [32 player slots](#player-slots), [hero totals](#hero-slot-totals), [128 heroes](#hero-detail), [Greevil parts](#owner-associated-objects) |
+| What can the server observe? | [Wearables](#what-is-proven-offline), [item table](#a-second-source-of-item-state), [shared world objects](#couriers-wards-and-the-world) |
+| Which changes have specific client paths? | [Mode and team settings](#server-inputs-with-specific-client-evidence), [terrain and UI](#terrain-and-client-presentation), [effects](#effects-and-other-inventory-records) |
+| What should be built first? | [Responsibilities](#framework-boundary-and-order-of-work), [sequence](#recommended-sequence), [Valve rules](#valve-rules-and-release-boundary) |
+
 ## Progress checklist
 
 - [x] Installed module identities and VPK-derived catalog
@@ -11,77 +25,291 @@ recipient scope and persistence require live observations.
 - [x] Couriers, wards, buildings, neutral objectives and lane units
 - [x] Audio, HUD, weather and team versus presentation
 - [x] Terrain, effects, client presentation and unslotted items
-- [ ] Shared framework capabilities, plugin policy and implementation order
+- [x] Shared framework capabilities, plugin policy and implementation order
 
 ## Reading the evidence and running future probes
 
-See [build identities and counting method](#catalog-evidence), [player slots](#player-slots) and [every hero and slot](#hero-detail). All addresses below belong to that single build. S means server, C means client. A class RVA points at its static schema descriptor, a `+` value is a hex byte displacement in the named class. Read the preferred image VA at descriptor +8 for the name, +30 for the field array (hex), u16 count at +24, and 0x20-byte entries with name pointer at +0 and displacement at +10. Follow base entries via +38, checking displacement and descriptor pointer. Cross-check using network wrapper RTTI, field registration code and the other image. Strings alone identify search leads. Even matching wrappers do not establish send conditions, recipients, change notification, initialization or a callable setter.
+**Proven offline** means a particular file, relationship in the data or instruction was
+observed. It never certifies a working cosmetic switch. **Plausible but untested** means
+there is a specific server candidate. **Blocked server-side** means the proposed
+server-only interface lacks a required client or account operation. It is scoped to the
+paths examined. **Unknown** means there is insufficient evidence to locate the controlling
+path.
 
-Every experiment here is **proposed**. First observe stock behavior with owned, eligible selections. Only after permission, safety and framework prerequisites are met, run an opt-in A/B test in separate local `-insecure` listen and dedicated sessions with stock clients. Keep the same player, hero, mode and map, log the full handles, classes, input, server readback and time, and compare the affected client with an unchanged observer where available. Include a later spawn, late join and reset. Mark recipient scope unknown without a second viewpoint. Require the predicted **visible or audible** result and successful restoration. A changed server value alone fails the rendering test. Do not bypass unlocks, impersonate ownership, issue GC transactions or depend on client modifications. No player testing while multiplayer remains blocked.
+See [build identities and counting method](#catalog-evidence),
+[player slots](#player-slots) and [every hero and slot](#hero-detail). All addresses below
+belong to that single build. S means server, C means client. A class RVA points at its
+static schema descriptor. A `+` value is a hex byte displacement in the named class. Read
+the preferred image VA at descriptor +8 for the name, +30 for the field array (hex), u16
+count at +24, and 0x20-byte entries with name pointer at +0 and displacement at +10. Follow
+base entries via +38, checking displacement and descriptor pointer. Cross-check using
+network wrapper RTTI, field registration code and the other image. Strings alone identify
+search leads. Even matching wrappers do not establish send conditions, recipients, change
+notification, initialization or a callable setter.
+
+Every experiment here is **proposed**. First observe stock behavior with owned, eligible
+selections. Only after permission, safety and framework prerequisites are met, run an
+opt-in A/B test in separate local `-insecure` listen and dedicated sessions with stock
+clients. Keep the same player, hero, mode and map, log the full handles, classes, input,
+server readback and time, and compare the affected client with an unchanged observer where
+available. Include a later spawn, late join and reset. Mark recipient scope unknown without
+a second viewpoint. Require the predicted **visible or audible** result and successful
+restoration. A changed server value alone fails the rendering test. Do not bypass unlocks,
+impersonate ownership, issue GC transactions or depend on client modifications. Use only
+local tests while multiplayer remains blocked. Defer tests requiring a second connection
+until it is supported.
 
 ## Heroes and equipped item state
 
 ### What is proven offline
 
-- S 4CDB79–4CDB94 puts `dota_item_wearable` (3E31CA8) and `CDOTAWearableItem` (3E0E340) into adjacent registration fields. S 205752A compares an object string to that designer name. S 4E58B90/4E58BB8 describe `GetTogglableWearable` by slot. Neither proves all slots spawn this class.
-- Follow S `CDOTA_BaseNPC_Hero` 59E6D50 through Additive, BaseNPC and NextBotCombatCharacter to `CBaseCombatCharacter` 574A250. `m_hMyWearables` +8E0 has a network vector of CEconWearable handles (S 37803E0, RTTI 5A64CC0). C `C_DOTA_BaseNPC_Hero` 667BF50 reaches `C_BaseCombatCharacter` 645CBA0 +C10 (4294A50, 677FCB0). S/C hero fields `m_bDisableWearables` +1C58/+1B48 and `m_vecHiddenLoadoutSlots` +1F10/+1B98 are additional visibility inputs. Neither vector order nor completeness is established.
-- The zero-displacement base chain is S `CDOTAWearableItem` 59E9900 → `CEconWearable` 59EB260 → `CEconEntity` 59E9B70, with C counterparts prefixed `C_` at 67002D0 → 67033C0 → 6701850. Cross-check `m_hOwnerEntity` on S/C base entity 5745840/645B600 +3DC/+514 against the hero and player. Owner semantics on illusions, followers and transformed units require observation.
-- S 2E96367 and C 384F301 pair `m_AttributeManager` with CAttributeContainer at +8F0/+C20. S 59E9240 and C 66FFA40 put `m_Item` +68 inside it. S 2E93C3E and C 37E2CC9 register an inline 0xD8-byte CEconItemView/C_EconItemView there. S 59EB1E0 and C 67032B0 have `m_iItemDefinitionIndex` +8, `m_iItemID` +18, `m_iAccountID` +20, `m_bInitialized` +30, `m_nOverrideStyle` +31 and `m_AttributeList` +58. S 2ED3982/2ED3B1F and C 387DE62/387DFFF pair definition/style with `item_definition_index_t`/`style_index_t`. S 2EECAF3–2EECB3D supplies +8 and size 4 for the definition. Network RTTI pairs are 5B07A80/686ADB0 and 5B07D40/686B070. Resolve types and offsets again at runtime. Never confuse a definition with a persistent item or account ID.
-- S/C `CAttributeList.m_Attributes` 59EAEB0/6702F80 +8 has embedded network vector RTTI 5B078B0/686AC10. S/C econ attribute 59EAF60/6703030 exposes `m_iAttributeDefinitionIndex` +30 and `m_flValue` +34. Socket payload encoding and any separate item backing store are unresolved. Do not reinterpret a socket as a float.
-- S `WearableData_t` 59E2D80 has nItemDef/nSkin/nGroup/hWearable at +0/4/8/C. Its relationship to live equipment is unknown. S/C BaseNPC 59E3510/667EFC0 also have `m_nWearableDefIndex` +1950/+1AE0 and `m_nArcanaLevel` +1954/+1810. Do not substitute these for the nested view. S 48AD418 and C 51B34E8 name `dota_clientside_wearables`. C 67002D0 has `m_bHiddenByCombiner` +DAC, `m_bHiddenByEquipmentSlot` +DAD and `m_vecAdditionalClientsideWearables` +E28. The client can have additional state beyond any S snapshot.
-
-- The S/C hero descriptors also expose `m_iEconSpecifyingPlayerID` +1BA0/+1C00 with PlayerID_t network RTTI 5B06B50/681D390. Compare this with the controlling player and original owner, especially on copies. Changing it could redirect an entire loadout and is outside the proposed test. S `m_hTogglableWearable` +1C5C is another candidate for the slot probe.
+- S 4CDB79–4CDB94 puts `dota_item_wearable` (3E31CA8) and `CDOTAWearableItem` (3E0E340)
+  into adjacent registration fields. S 205752A compares an object string to that designer
+  name. S 4E58B90/4E58BB8 describe `GetTogglableWearable` by slot. Neither proves all slots
+  spawn this class.
+- Follow S `CDOTA_BaseNPC_Hero` 59E6D50 through Additive, BaseNPC and
+  NextBotCombatCharacter to `CBaseCombatCharacter` 574A250. `m_hMyWearables` +8E0 has a
+  network vector of CEconWearable handles (S 37803E0, RTTI 5A64CC0). C
+  `C_DOTA_BaseNPC_Hero` 667BF50 reaches `C_BaseCombatCharacter` 645CBA0 +C10 (4294A50,
+  677FCB0). S/C hero fields `m_bDisableWearables` +1C58/+1B48 and `m_vecHiddenLoadoutSlots`
+  +1F10/+1B98 are additional visibility inputs. Neither vector order nor completeness is
+  established.
+- The zero-displacement base chain is S `CDOTAWearableItem` 59E9900 → `CEconWearable`
+  59EB260 → `CEconEntity` 59E9B70, with C counterparts using the `C_` prefix at 67002D0 →
+  67033C0 → 6701850. Cross-check `m_hOwnerEntity` on S/C base entity 5745840/645B600
+  +3DC/+514 against the hero and player. Owner semantics on illusions, followers and
+  transformed units require observation.
+- S 2E96367 and C 384F301 pair `m_AttributeManager` with CAttributeContainer at +8F0/+C20.
+  S 59E9240 and C 66FFA40 put `m_Item` +68 inside it. S 2E93C3E and C 37E2CC9 register an
+  inline 0xD8-byte CEconItemView/C_EconItemView there. S 59EB1E0 and C 67032B0 have
+  `m_iItemDefinitionIndex` +8, `m_iItemID` +18, `m_iAccountID` +20, `m_bInitialized` +30,
+  `m_nOverrideStyle` +31 and `m_AttributeList` +58. S 2ED3982/2ED3B1F and C 387DE62/387DFFF
+  pair definition/style with `item_definition_index_t` /`style_index_t`. S 2EECAF3–2EECB3D
+  supplies +8 and size 4 for the definition. Network RTTI pairs are 5B07A80/686ADB0 and
+  5B07D40/686B070. Resolve types and offsets again at runtime. Never confuse a definition
+  with a persistent item or account ID.
+- S/C `CAttributeList.m_Attributes` 59EAEB0/6702F80 +8 has embedded network vector RTTI
+  5B078B0/686AC10. S/C econ attribute 59EAF60/6703030 exposes `m_iAttributeDefinitionIndex`
+  +30 and `m_flValue` +34. Socket payload encoding and any separate item backing store are
+  unresolved. Do not reinterpret a socket as a float.
+- S `WearableData_t` 59E2D80 has nItemDef/nSkin/nGroup/hWearable at +0/4/8/C. Its
+  relationship to live equipment is unknown. S/C BaseNPC 59E3510/667EFC0 also have
+  `m_nWearableDefIndex` +1950/+1AE0 and `m_nArcanaLevel` +1954/+1810. Do not substitute
+  these for the nested view. S 48AD418 and C 51B34E8 name `dota_clientside_wearables`. C
+  67002D0 has `m_bHiddenByCombiner` +DAC, `m_bHiddenByEquipmentSlot` +DAD and
+  `m_vecAdditionalClientsideWearables` +E28. The client can have additional state beyond
+  any S snapshot.
+- The S/C hero descriptors also expose `m_iEconSpecifyingPlayerID` +1BA0/+1C00 with
+  PlayerID_t network RTTI 5B06B50/681D390. Compare this with the controlling player and
+  original owner, especially on copies. Changing it could redirect an entire loadout and is
+  outside the proposed test. S `m_hTogglableWearable` +1C5C is another candidate for the
+  slot probe.
 
 ### A second source of item state
 
-**Proven offline for the table and parsing paths.** S 1EBDA64 and C 197DBD4 reference `EconItems` (488EE38/51A2560). The registration records point at table cells S 6140B50/C 714CF10. This is a separate lead for every mechanism involving items, including those without a corresponding wearable.
+**Proven offline for the table and parsing paths.** S 1EBDA64 and C 197DBD4 reference
+`EconItems` (488EE38/51A2560). The registration records point at table cells S 6140B50/C
+714CF10. This is a separate lead for every mechanism involving items, including those
+without a corresponding wearable.
 
-- At S 3F06F9 and C 59A5A9 the dump registrations supply 27CCD60 and 37FF890 respectively. The names are `sv_dota_dump_econ_item_stringtable` (4AC5ED8) and `cl_dota_dump_econ_item_stringtable` (59148C8). S 27CCD96 calls +18, 27CCDEF calls +40 with an index and false, 27CCDFF–27CCE0A gets +50 and loads a size and pointer from +0/+8 of the result. C 37FF91F–37FF93A agrees on the indexed reads. This matches `INetworkStringTable` in SDK 8dcbf239 `public/networkstringtabledefs.h`, slots 3 GetNumStrings, 8 GetString and 10 GetStringUserData, and the x64 StringUserData_t layout.
-- S 27CCDD0/C 37FF900 reference vtables 37AB0B0/42AE858 with CSOEconItem RTTI. Both dumps include parse-error, ID, definition, hero, style and attribute formatting (S 4AC6080–4AC60E8, C 5914970–59149D8). The client record also stores 37D0EB0 at 197DC38. That routine iterates a table via +18/+50/+40 and calls the parser at 37D0FD6. S 27CBCEF through 27CBD22 uses the same server table cell and a call consistent with slot 7 AddString. No server writer is proposed.
-- S 37B4704/C 42C3294 embedded descriptors agree with `game/shared/base_gcmessages.proto` on id 1, def_index 4, repeated attribute 12, style 15 and repeated equipped_state 18. Optional data can be absent. A definition, a table row, a hero slot and an inventory item have different identities.
+- At S 3F06F9 and C 59A5A9 the dump registrations supply 27CCD60 and 37FF890 respectively.
+  The names are `sv_dota_dump_econ_item_stringtable` (4AC5ED8) and
+  `cl_dota_dump_econ_item_stringtable` (59148C8). S 27CCD96 calls +18, 27CCDEF calls +40
+  with an index and false, 27CCDFF–27CCE0A gets +50 and loads a size and pointer from +0/+8
+  of the result. C 37FF91F–37FF93A agrees on the indexed reads. This matches
+  `INetworkStringTable` in SDK 8dcbf239 `public/networkstringtabledefs.h`, slots 3
+  GetNumStrings, 8 GetString and 10 GetStringUserData, and the x64 StringUserData_t layout.
+- S 27CCDD0/C 37FF900 reference vtables 37AB0B0/42AE858 with CSOEconItem RTTI. Both dumps
+  include parse-error, ID, definition, hero, style and attribute formatting (S
+  4AC6080–4AC60E8, C 5914970–59149D8). The client record also stores 37D0EB0 at 197DC38.
+  That routine iterates a table via +18/+50/+40 and calls the parser at 37D0FD6. S 27CBCEF
+  through 27CBD22 uses the same server table cell and a call consistent with slot 7
+  AddString. No server writer is proposed.
+- S 37B4704/C 42C3294 embedded descriptors agree with `game/shared/base_gcmessages.proto`
+  on id 1, def_index 4, repeated attribute 12, style 15 and repeated equipped_state 18.
+  Optional data can be absent. A definition, a table row, a hero slot and an inventory item
+  have different identities.
 
-**Unknown** which selections populate the table, whether they refresh during play, which recipients see them and which source wins. First compare baseline and a single legitimate stock selection across two fresh sessions. If exposed in that mode, use the built-in server and local client dump commands above and `dota_dump_server_asset_modifiers` / `dota_dump_client_asset_modifiers` (S 48AD600/C 51B3530). Check availability and help before use. They have not been run here. Redact account/item IDs and avoid collecting unrelated inventory. Compare only the relevant definition, style, attribute changes and visible modifiers with the wearable observations. Expect matching deltas if that path participates. A missing row or unavailable command is inconclusive. Never edit the table or synthesize inventory records.
+**Unknown** which selections populate the table, whether they refresh during play, which
+recipients see them and which source wins. First compare baseline and a single legitimate
+stock selection across two fresh sessions. If exposed in that mode, use the built-in server
+and local client dump commands above and `dota_dump_server_asset_modifiers` /
+`dota_dump_client_asset_modifiers` (S 48AD600/C 51B3530). Check availability and help
+before use. They have not been run here. Redact account/item IDs and avoid collecting
+unrelated inventory. Compare only the relevant definition, style, attribute changes and
+visible modifiers with the wearable observations. Expect matching deltas if that path
+participates. A missing row or unavailable command is inconclusive. Never edit the table or
+synthesize inventory records.
 
 ### Other useful cross-checks
 
-S 7EF091–7EF0BC registers the wearable vector at +8E0 with size 0x18. This is insufficient to index live storage. S/C nested network marker RTTI for m_AttributeManager, m_Item and m_AttributeList appears at 5B076A0/686A910, 5B07388/686A5D8 and 5B07DD0/686B0E0. C BaseNPC has `m_bNewUpdateAssetModifiersNetworked` +147D and `m_nAssetModifiersLastUpdatedTick` +1480. A refresh may therefore have several inputs.
+S 7EF091–7EF0BC registers the wearable vector at +8E0 with size 0x18. This is insufficient
+to index live storage. S/C nested network marker RTTI for m_AttributeManager, m_Item and
+m_AttributeList appears at 5B076A0/686A910, 5B07388/686A5D8 and 5B07DD0/686B0E0. C BaseNPC
+has `m_bNewUpdateAssetModifiersNetworked` +147D and `m_nAssetModifiersLastUpdatedTick`
++1480. A refresh may therefore have several inputs.
 
-For nonhero creatures S CDOTA_BaseNPC_Creature 59E3610 exposes `m_nEconItemGroup` +1AC4 and `m_vecAttachWearableItemDefs` +1B80. S 48B7568 and 4E4F7B8 name AttachWearables and SetEconItemGroup. **Unknown** beyond those leads. Observe a stock creature with declared attachments across spawn and one supported group transition. Expect a change of visible parts, potentially with the same child handles. Precache all group members. Do not assume a group number selects arbitrary items or that hero and creature layouts match.
+For nonhero creatures S CDOTA_BaseNPC_Creature 59E3610 exposes `m_nEconItemGroup` +1AC4 and
+`m_vecAttachWearableItemDefs` +1B80. S 48B7568 and 4E4F7B8 name AttachWearables and
+SetEconItemGroup. **Unknown** beyond those leads. Observe a stock creature with declared
+attachments across spawn and one supported group transition. Expect a change of visible
+parts, potentially with the same child handles. Precache all group members. Do not assume a
+group number selects arbitrary items or that hero and creature layouts match.
 
 ### Mechanisms and smallest tests
 
-Counts here use the [catalog](#catalog-evidence). Modifier counts count distinct definitions with the specified type among direct `visuals/asset_modifier*` children, including repeated and numbered keys. Families overlap. The following applies also to the corresponding `_persona_1` slots.
+Counts here use the [catalog](#catalog-evidence). Modifier counts count distinct
+definitions with the specified type among direct `visuals/asset_modifier*` children,
+including repeated and numbered keys. Families overlap. The following also applies to the
+corresponding `_persona_1` slots.
 
-- **Physical parts – plausible but untested.** Weapon/offhand, armor, head, body_head, belt, back, arms, gloves, shoulder, neck, legs, misc, tail, mount and costume can specify `model_player`. First enumerate one real Axe, join owner and wearable handles both ways and compare the nested view to the equipped weapon. Test default 2 versus owned 4133 (Pillar of Strength), both without visual blocks. The packed models `models/heroes/axe/axe_weapon.vmdl_c` and `models/items/axe/greek_weapon.vmdl_c` exist. Expect one matching changed view or evidence of a client-only part. Precache both before spawn. If a verified server operation exists, test changing only the definition with normal notification. If readback changes but appearance does not, separately test engine re-equip with item-view rebuild, model update and reattachment. Create a wearable only via a verified lifecycle when none exists. Check skeleton, animation, visibility and duplicate children. Item 5 adds another wearable, and S/C `m_hAdditionalWearable` +A44/+DA4 is a lead. Count extra children before and after restoring it.
-- **Styles – plausible but untested.** 563 definitions have `visuals/styles`, 518 wearable. Preserve string keys (4212 has 1 and 01), style-specific models, skins, icons and unlock conditions. Compare two available styles of Ursa 4213 on the same view. Expect a style or model delta and the legacy scarf for style 0. Precache both models, try the engine style refresh before considering replacement. A client cache or an item-backed style can override the field.
-- **Socket gems and unusual effects – unknown.** 57 socket_gem prefabs include Ethereal 3000, Prismatic 3001, inscribed, kinetic, autograph and other types. Attributes 1–8 denote sockets. Four `items_unusual_lists` groups exist, e.g. frostivus_2023 references gem 3045 and effect 826, which maps to seasonal_ambient_silver in the 828-entry `attribute_controlled_attached_particles`. Compare already owned examples differing in one effect or color. Expect an attribute or backing-item delta and the corresponding visible particle. If only client inventory distinguishes them, stop. Precache the system and bind the right control points. No new gameplay unit is implied. Persistent socket mutation is outside scope.
-- **Arcanas and hero_base – unknown as a complete switch.** 112 arcana-rarity definitions include only 26 wearable prefabs, plus 29 socket gems, 30 tools and 27 bundles. There are 27 hero-slot definitions of that rarity including gem 3038. Neither rarity nor the 24 hero_base definitions identify the whole mechanism. Tidehunter 37143 has style-specific entity models, sounds, particles, icons and a style 1 gem 3049 unlock condition. S/C Terrorblade 58A0B20/65A5370 expose network-wrapped `m_nArcanaColor` +2160/+1F20 (5ACA5C0/67F1920). Compare an owned arcana against stock on spawn, then cast one affected ability. Require model, color/effect and audio separately. Precache all style dependencies, rebuild children as needed and leave progression, buffs and stats untouched.
-- **Personas – unknown as a complete switch.** 17 selectors have a default and a wearable each. Invoker 13042 sets persona 1 and replaces the hero with `models/heroes/invoker_kid/invoker_kid.vmdl` (compiled file present). Compare original and owned persona from selection through spawn. Expect a different body, compatible persona slots and ability presentation. Precache the complete alternate rig, animations, parts and effects. Verify slot suppression and voice independently. Never replace the gameplay hero to force a model change.
-- **Summons, pets, ability1–4, ability_ultimate and shapeshift – plausible but untested for models.** 4104 targets Furion treants, 4764 the Lone Druid bear, 6615 Dragon Knight's transformed model. 8316 requests an armadillo pet. Precache the target files, trigger one summon or transformation and compare the newly created unit or changed hero and a second cast. Expect only that owner's targets to change and revert. An attached pet may require a separate noninteractive follower. Avoid changing unit stats, hull, vision or selection.
-- **Particles, ambient_effects and ability_effects_1–9 – plausible but untested for individual server effects, unknown for full replacement.** Among the 11,787 named non-player definitions, 3,044 use a particle-related modifier, including 2,726 particle_create, 949 particle, 252 particle_snapshot, 31 particle_combined and 21 particle_control_point. The numbered effect slots have shared defaults. Item-specific overrides can live on another part. Axe 4004 creates drag sparks and replaces the Counter Helix blur. C 6701850 has `m_bParticleSystemsCreated` +D68 and `m_vecAttachedParticles` +D70. Compare idle and one proc separately, checking exactly one effect and its removal on restore. Precache systems, snapshots and attachment dependencies. An extra S particle cannot generally suppress a C effect.
-- **Taunt, voice, icon and animation overrides – unknown.** 4041 maps ACT_DOTA_TAUNT to snowangel, 7592 has response_criteria, announcer_preview and chatwheel. 163 top-level `asset_modifiers` records are another input. Compare one eligible taunt and one spoken response with and without the owned item. Require matching animation, sound and recipient scope separately. Precache animation and sound dependencies, avoid gameplay animation changes and distinguish loadout preview from match audio. No new unit expected. HUD icons need a client consumer. Hero effigy slots are covered with world objects below.
+- **Physical parts – plausible but untested.** Weapon/offhand, armor, head, body_head,
+  belt, back, arms, gloves, shoulder, neck, legs, misc, tail, mount and costume can specify
+  `model_player`. First enumerate one real Axe, join owner and wearable handles both ways
+  and compare the nested view to the equipped weapon. Test default 2 versus owned 4133
+  (Pillar of Strength), both without visual blocks. The packed models
+  `models/heroes/axe/axe_weapon.vmdl_c` and `models/items/axe/greek_weapon.vmdl_c` exist.
+  Expect one matching changed view or evidence of a client-only part. Precache both before
+  spawn. If a verified server operation exists, test changing only the definition with
+  normal notification. If readback changes but appearance does not, separately test engine
+  re-equip with item-view rebuild, model update and reattachment. Create a wearable only
+  via a verified lifecycle when none exists. Check skeleton, animation, visibility and
+  duplicate children. Item 5 adds another wearable, and S/C `m_hAdditionalWearable`
+  +A44/+DA4 is a lead. Count extra children before and after restoring it.
+- **Styles – plausible but untested.** 563 definitions have `visuals/styles`, 518 wearable.
+  Preserve string keys (4212 has 1 and 01), style-specific models, skins, icons and unlock
+  conditions. Compare two available styles of Ursa 4213 on the same view. Expect a style or
+  model delta and the legacy scarf for style 0. Precache both models, try the engine style
+  refresh before considering replacement. A client cache or an item-backed style can
+  override the field.
+- **Socket gems and unusual effects – unknown.** 57 socket_gem prefabs include Ethereal
+  3000, Prismatic 3001, inscribed, kinetic, autograph and other types. Attributes 1–8
+  denote sockets. Four `items_unusual_lists` groups exist, e.g. frostivus_2023 references
+  gem 3045 and effect 826, which maps to seasonal_ambient_silver in the 828-entry
+  `attribute_controlled_attached_particles`. Compare already owned examples differing in
+  one effect or color. Expect an attribute or backing-item delta and the corresponding
+  visible particle. If only client inventory distinguishes them, stop. Precache the system
+  and bind the right control points. No new gameplay unit is implied. Persistent socket
+  mutation is outside scope.
+- **Arcanas and hero_base – unknown as a complete switch.** 112 arcana-rarity definitions
+  include only 26 wearable prefabs, plus 29 socket gems, 30 tools and 27 bundles. There are
+  27 hero-slot definitions of that rarity including gem 3038. Neither rarity nor the 24
+  hero_base definitions identify the whole mechanism. Tidehunter 37143 has style-specific
+  entity models, sounds, particles, icons and a style 1 gem 3049 unlock condition. S/C
+  Terrorblade 58A0B20/65A5370 expose network-wrapped `m_nArcanaColor` +2160/+1F20
+  (5ACA5C0/67F1920). Compare an owned arcana against stock on spawn, then cast one affected
+  ability. Require model, color/effect and audio separately. Precache all style
+  dependencies, rebuild children as needed and leave progression, buffs and stats
+  untouched.
+- **Personas – unknown as a complete switch.** 17 selectors have a default and a wearable
+  each. Invoker 13042 sets persona 1 and replaces the hero with
+  `models/heroes/invoker_kid/invoker_kid.vmdl` (compiled file present). Compare original
+  and owned persona from selection through spawn. Expect a different body, compatible
+  persona slots and ability presentation. Precache the complete alternate rig, animations,
+  parts and effects. Verify slot suppression and voice independently. Never replace the
+  gameplay hero to force a model change.
+- **Summons, pets, ability1–4, ability_ultimate and shapeshift – plausible but untested for
+  models.** 4104 targets Furion treants, 4764 the Lone Druid bear, 6615 Dragon Knight's
+  transformed model. 8316 requests an armadillo pet. Precache the target files, trigger one
+  summon or transformation and compare the newly created unit or changed hero and a second
+  cast. Expect only that owner's targets to change and revert. An attached pet may require
+  a separate noninteractive follower. Avoid changing unit stats, hull, vision or selection.
+- **Particles, ambient_effects and ability_effects_1–9 – plausible but untested for
+  individual server effects, unknown for full replacement.** Among the 11,787 named
+  non-player definitions, 3,044 use a particle-related modifier, including 2,726
+  particle_create, 949 particle, 252 particle_snapshot, 31 particle_combined and 21
+  particle_control_point. The numbered effect slots have shared defaults. Item-specific
+  overrides can live on another part. Axe 4004 creates drag sparks and replaces the Counter
+  Helix blur. C 6701850 has `m_bParticleSystemsCreated` +D68 and `m_vecAttachedParticles`
+  +D70. Compare idle and one proc separately, checking exactly one effect and its removal
+  on restore. Precache systems, snapshots and attachment dependencies. An extra S particle
+  cannot generally suppress a C effect.
+- **Taunt, voice, icon and animation overrides – unknown.** 4041 maps ACT_DOTA_TAUNT to
+  snowangel, 7592 has response_criteria, announcer_preview and chatwheel. 163 top-level
+  `asset_modifiers` records are another input. Compare one eligible taunt and one spoken
+  response with and without the owned item. Require matching animation, sound and recipient
+  scope separately. Precache animation and sound dependencies, avoid gameplay animation
+  changes and distinguish loadout preview from match audio. No new unit expected. HUD icons
+  need a client consumer. Hero effigy slots are covered with world objects below.
 
 ## Couriers, wards and the world
 
 ### Shared evidence and limits
 
-Match `scripts/npc/npc_units.txt` keys against item assets before trying designer classes. For example, `npc_dota_creep_goodguys_melee` uses BaseClass `npc_dota_creep_lane`. S/C BaseNPC 59E3510/667EFC0 have `m_iszUnitName` +1448/+DD8, `m_nPlayerOwnerID` +DA4/+1438 and `m_hOwnerNPC` +1498/+17DC. Verify owner, team and actual unit separately. A shared NPC need not have a cosmetic owner.
+Match `scripts/npc/npc_units.txt` keys against item assets before trying designer classes.
+For example, `npc_dota_creep_goodguys_melee` uses BaseClass `npc_dota_creep_lane`. S/C
+BaseNPC 59E3510/667EFC0 have `m_iszUnitName` +1448/+DD8, `m_nPlayerOwnerID` +DA4/+1438 and
+`m_hOwnerNPC` +1498/+17DC. Verify owner, team and actual unit separately. A shared NPC need
+not have a cosmetic owner.
 
-A common **plausible but untested** fallback is an engine-mediated global model change on the existing unit. S/C CBodyComponentSkeletonInstance 5711F10/6427640 have `m_skeletonInstance` +80, CSkeletonInstance 5759430/6465BF0 has `m_modelState` +120/+160, CModelState 5759140/6464AA0 has `m_hModel` +A0, `m_ModelName` +A8. Network strong-handle RTTI at S 5A69180/C 6784610 and S script names SetModel 3782A00 and SetMaterialGroup 372C350 support investigating this path. No validated call ABI, safe handle assignment or per-viewer override follows from this. Inspect dynamic component types first. A model change must preserve gameplay hull, attachments, targeting, readability and animation events. Do not write a resource pointer or replace a gameplay unit.
+A common **plausible but untested** fallback is an engine-mediated global model change on
+the existing unit. S/C CBodyComponentSkeletonInstance 5711F10/6427640 have
+`m_skeletonInstance` +80, CSkeletonInstance 5759430/6465BF0 has `m_modelState` +120/+160,
+CModelState 5759140/6464AA0 has `m_hModel` +A0, `m_ModelName` +A8. Network strong-handle
+RTTI at S 5A69180/C 6784610 and S script names SetModel 3782A00 and SetMaterialGroup
+372C350 support investigating this path. No validated call ABI, safe handle assignment or
+per-viewer override follows from this. Inspect dynamic component types first. A model
+change must preserve gameplay hull, attachments, targeting, readability and animation
+events. Do not write a resource pointer or replace a gameplay unit.
 
-For the client-side families below, **unknown** means no verified way to choose the actual equipped cosmetic from S. The modifier `entity_clientside_model` occurs at S 4E70218/C 591B7B8. C BaseNPC has `m_nClientReplacementModelIndex` +1768 and `m_bClientReplacementModelNeedsRebuild` +1770. Distinguish client replacement from replicated base model by comparing two stock viewers with different eligible loadouts, logging S model and actual client appearance before and after the same global fallback. Agreement with an unchanged S model suggests another input. Divergence rules out a single shared value as a complete solution. All model targets counted for the example IDs below were found as compiled `.vmdl_c` paths in the VPK index. Presence does not establish precache or client acceptance.
+For the client-side families below, **unknown** means no verified way to choose the actual
+equipped cosmetic from S. The modifier `entity_clientside_model` occurs at S 4E70218/C
+591B7B8. C BaseNPC has `m_nClientReplacementModelIndex` +1768 and
+`m_bClientReplacementModelNeedsRebuild` +1770. Distinguish client replacement from
+replicated base model by comparing two stock viewers with different eligible loadouts,
+logging S model and actual client appearance before and after the same global fallback.
+Agreement with an unchanged S model suggests another input. Divergence rules out a single
+shared value as a complete solution. All model targets counted for the example IDs below
+were found as compiled `.vmdl_c` paths in the VPK index. Presence does not establish
+precache or client acceptance.
 
 ### Owner-associated objects
 
-- **Courier – plausible but untested.** S/CDOTA_PlayerResource 59BC5F0 and C/C_DOTA_PlayerResource 66807F0 have `m_hPlayerCouriers` +8A30/+2A20. S CDOTA_Unit_Courier 5813F20 has `m_strCourierModel` +1A40 and `m_strFlyingCourierModel` +1A48. The C counterpart 651B830 shares `m_bFlyingCourier` +1B48 (S +1A30, network RTTI 5AAB0D0/67D30C0). Drodo 10003 maps courier and courier_flying for radiant and dire, four model entries. Compare one owner's stock selection from ground through flight and respawn. Expect the corresponding model at each transition only on that courier. Precache both forms and particles, use the existing unit and check automatic resets. String fields could be caches.
-- **Greevil parts – unknown.** Courier 10070 `courier_slots/greevil` separately defines slots 0–9 in this order, with counts from 52 `courier_wearable` records in `none`. Horns 4, teeth 4, tail 4, hair 2, nose 3, ears 2, wings 4, eyes 1, effect 27, feathers 1. S 4E74A40/C 59197E0 name the key, C 5921FB8 names a description generator. Compare two existing Greevils differing by one part (ears 10071) or system (10099). Expect a child/model or particle delta. Precache attachments and effects. Child creation, index storage and whether the client assembles them remain unknown.
-- **Courier effect – unknown.** 18372 is a Diretide modifier with courier_material and courier_particles and a 2020 expiry. Check for an eligible event context before observing one courier with and without the effect. Expect a ghost material and particles on the same unit, beyond the courier model. Both assets need loading. Do not revive an expired entitlement.
-- **Wards – plausible but untested.** Toxic Gaze 10002 has two `entity_model` entries targeting `npc_dota_observer_wards` and `npc_dota_sentry_wards`. Unit BaseClasses are `npc_dota_ward_base` and `npc_dota_ward_base_truesight`. Both entries point at the same Venomancer ward model. Precache it plus any effect, place one of each and compare with another player's default placement. Expect only the intended pair to change. Check purchaser versus placer, style, fog of war, placement ghost and expiry. Never spawn a second ward or reveal a hidden ward with a global particle.
-- **Statue, hero_effigy, hero_effigy_persona_1 and pet_effigy – unknown.** All 17 heroic_statue entries are `hero_statue_reforge` tools. 816/817 are shared default hero slots. The six pet_effigy wearables specify pet, portrait background and entity model (34018 references Poogie). S/C BaseNPC_Effigy_Statue 59E36F0/667CEA0 have network-wrapped `m_hEffigyParticleDef` +1B40/+1BB0 and `m_nEffigyLevel` +1B4C/+1BBC (RTTI 5B05DB0/681C900 and 5B05EF0/681CA20). S CDOTABehaviorPoogie 59E00B0 has `m_hEffigy` +184. Compare stock selections at base creation, one pose or pet at a time. Expect a changed statue, particle or pet follower, not necessarily a hero wearable. Track its owner and destruction. Precache pose rig, pet, materials and systems. A separate prop/follower may be needed. Account reforge operations are excluded.
+- **Courier – plausible but untested.** S CDOTA_PlayerResource 59BC5F0 and C
+  C_DOTA_PlayerResource 66807F0 have `m_hPlayerCouriers` +8A30/+2A20. S CDOTA_Unit_Courier
+  5813F20 has `m_strCourierModel` +1A40 and `m_strFlyingCourierModel` +1A48. The C
+  counterpart 651B830 shares `m_bFlyingCourier` +1B48 (S +1A30, network RTTI
+  5AAB0D0/67D30C0). Drodo 10003 maps courier and courier_flying for radiant and dire, four
+  model entries. Compare one owner's stock selection from ground through flight and
+  respawn. Expect the corresponding model at each transition only on that courier. Precache
+  both forms and particles, use the existing unit and check automatic resets. String fields
+  could be caches.
+- **Greevil parts – unknown.** Courier 10070 `courier_slots/greevil` separately defines
+  slots 0–9 in this order, with counts from 52 `courier_wearable` records in `none`. Horns
+  4, teeth 4, tail 4, hair 2, nose 3, ears 2, wings 4, eyes 1, effect 27, feathers 1. S
+  4E74A40/C 59197E0 name the key, C 5921FB8 names a description generator. Compare two
+  existing Greevils differing by one part (ears 10071) or system (10099). Expect a
+  child/model or particle delta. Precache attachments and effects. Child creation, index
+  storage and whether the client assembles them remain unknown.
+- **Courier effect – unknown.** 18372 is a Diretide modifier with courier_material and
+  courier_particles and a 2020 expiry. Check for an eligible event context before observing
+  one courier with and without the effect. Expect a ghost material and particles on the
+  same unit, beyond the courier model. Both assets need loading. Do not revive an expired
+  entitlement.
+- **Wards – plausible but untested.** Toxic Gaze 10002 has two `entity_model` entries
+  targeting `npc_dota_observer_wards` and `npc_dota_sentry_wards`. Unit BaseClasses are
+  `npc_dota_ward_base` and `npc_dota_ward_base_truesight`. Both entries point at the same
+  Venomancer ward model. Precache it plus any effect, place one of each and compare with
+  another player's default placement. Expect only the intended pair to change. Check
+  purchaser versus placer, style, fog of war, placement ghost and expiry. Never spawn a
+  second ward or reveal a hidden ward with a global particle.
+- **Statue, hero_effigy, hero_effigy_persona_1 and pet_effigy – unknown.** All 17
+  heroic_statue entries are `hero_statue_reforge` tools. 816/817 are shared default hero
+  slots. The six pet_effigy wearables specify pet, portrait background and entity model
+  (34018 references Poogie). S/C BaseNPC_Effigy_Statue 59E36F0/667CEA0 have network-wrapped
+  `m_hEffigyParticleDef` +1B40/+1BB0 and `m_nEffigyLevel` +1B4C/+1BBC (RTTI 5B05DB0/681C900
+  and 5B05EF0/681CA20). S CDOTABehaviorPoogie 59E00B0 has `m_hEffigy` +184. Compare stock
+  selections at base creation, one pose or pet at a time. Expect a changed statue, particle
+  or pet follower, not necessarily a hero wearable. Track its owner and destruction.
+  Precache pose rig, pet, materials and systems. A separate prop/follower may be needed.
+  Account reforge operations are excluded.
 
 ### Shared objects and client-side replacements
 
-The tests use naturally spawned units. Precache both original and alternate resources including every relevant tier, effect, sound and animation before a future server override. No new S unit is expected. Test appearance, portrait and attack separately. Never silently turn a per-player request into a change for everyone.
+The tests use naturally spawned units. Precache both original and alternate resources
+including every relevant tier, effect, sound and animation before a future server override.
+No new S unit is expected. Test appearance, portrait and attack separately. Never silently
+turn a per-player request into a change for everyone.
 
 Category and status | Installed evidence and candidate | Smallest distinguishing observation
 ---|---|---
@@ -92,17 +320,33 @@ Roshan, **unknown** | Four slot entries use client models. 24876 targets `npc_do
 Tormentor, **unknown** | 29339, 29588 and 34576 target `npc_dota_miniboss`. The first two have expiry dates. 34576 selects divine_sentinel_monster. | Observe the eligible model on one spawn and a shield reaction. Compare both viewpoints. Avoid confusing a particle with a full replacement.
 Ancient, **unknown** | 34471 targets both forts with client models, 24119 specifies a model_player and particle/sound modifiers, 35950 includes event animation and monster assets. C has an additional decoration spawner. | Compare one eligible fort on load, then a stock decoration event. Expect a client prop or replacement and corresponding animation independent of fort health. Verify teardown. Avoid creating a duplicate structure.
 
-**Proven offline for the Ancient event only.** `resource/game.gameevents` declares `dota_ancient_decoration_event` with entindex, teamnumber and eventname. S 162D06E references it before an indirect call. S 20AD903–20ADA09 references the event, three keys and wisdom_shrine_activated. C 1FA33CD–1FA34E0 references those keys and defeat/victory. C 1FA8713–1FA88C5 references RadiantAncientDecoration, DireAncientDecoration, origin, angles, owner and `CEntitySpawner<class C_DOTA_AncientDecorationProp>::Spawn`. This is evidence for an animation/event and local prop path. The event has no item ID. Its transmission and the selection source still need observation.
+**Proven offline for the Ancient event only.** `resource/game.gameevents` declares
+`dota_ancient_decoration_event` with entindex, teamnumber and eventname. S 162D06E
+references it before an indirect call. S 20AD903–20ADA09 references the event, three keys
+and wisdom_shrine_activated. C 1FA33CD–1FA34E0 references those keys and defeat/victory. C
+1FA8713–1FA88C5 references RadiantAncientDecoration, DireAncientDecoration, origin, angles,
+owner and `CEntitySpawner<class C_DOTA_AncientDecorationProp>::Spawn`. This is evidence for
+an animation/event and local prop path. The event has no item ID. Its transmission and the
+selection source still need observation.
 
 ## Mode, team and client presentation
 
 ### Different numbering systems
 
-**Proven offline.** The `DOTA_LOADOUT_TYPE_*` records have a 0x20 stride with numeric value at +8. S 4E6D7E0/C 5912140 give COURIER 117, then ANNOUNCER 118 and MEGA_KILLS 119. MUSIC through PET_EFFIGY are 120–148 in the order of [player slots](#player-slots) 3–31. NONE is 149. C 66FFED0 starts a corresponding string pointer sequence at announcer. The native hero range includes ABILITY_ATTACK 24 and a second persona range, even though neither has a matching 7052 item slot here. Never use a per-hero SlotIndex or player table index as a native loadout type.
+**Proven offline.** The `DOTA_LOADOUT_TYPE_*` records have a 0x20 stride with numeric value
+at +8. S 4E6D7E0/C 5912140 give COURIER 117, then ANNOUNCER 118 and MEGA_KILLS 119. MUSIC
+through PET_EFFIGY are 120–148 in the order of [player slots](#player-slots) 3–31. NONE is
+149. C 66FFED0 starts a corresponding string pointer sequence at announcer. The native hero
+range includes ABILITY_ATTACK 24 and a second persona range, even though neither has a
+matching 7052 item slot here. Never use a per-hero SlotIndex or player table index as a
+native loadout type.
 
 ### Server inputs with specific client evidence
 
-CDOTABaseGameMode (S 58ECB80) and C_DOTABaseGameMode (C 65F2070) have these corresponding fields. A mode-level setting is a candidate for shared presentation. No player-specific selector was established. The HUD, audio and weather tests require existing mode objects and the corresponding client resources, with no new server presentation entity expected.
+CDOTABaseGameMode (S 58ECB80) and C_DOTABaseGameMode (C 65F2070) have these corresponding
+fields. A mode-level setting is a candidate for shared presentation. No player-specific
+selector was established. The HUD, audio and weather tests require existing mode objects
+and the corresponding client resources, with no new server presentation entity expected.
 
 Field | S/C displacement | S/C network wrapper RTTI | Wrapped value
 ---|---|---|---
@@ -112,25 +356,120 @@ m_nForcedAnnouncerPackItemDef | +598/+6D8 | 5AD7660/67FE950 | item_definition_in
 m_bAreWeatherEffectsDisabled | +7C4/+904 | 5AD87D0/67FFB30 | bool
 m_sCustomTerrainWeatherEffect | +7D8/+918 | 5AD8AD0/67FFE30 | CUtlString
 
-S 1E94C5D–1E94D07 and C 1969118–19691C2 reference the OnForcedHUDSkinChanged, OnForcedMusicPackChanged and OnForcedAnnouncerPackChanged names. C 194A8BD–194A9A3 supplies function addresses 19714A0, 19714C0 and 19712F0 respectively. These specific callbacks are stronger evidence than merely finding a field on both sides.
+S 1E94C5D–1E94D07 and C 1969118–19691C2 reference the OnForcedHUDSkinChanged,
+OnForcedMusicPackChanged and OnForcedAnnouncerPackChanged names. C 194A8BD–194A9A3 supplies
+function addresses 19714A0, 19714C0 and 19712F0 respectively. These specific callbacks are
+stronger evidence than merely finding a field on both sides.
 
-- **HUD skins – plausible but untested globally.** 95 of 96 have a hud_skin modifier. 10137 uses `diretide`. S 1E71EBE references SetForcedHUDSkin, 1E71F0A/15 register the script wrapper and 1EB38E0. The latter addresses +4B0, compares strings, calls DBBEB0 on difference and assigns via an import. C 19714A0 conditionally jumps to 3088440. Test one eligible token before HUD initialization, then clear it. Expect both clients to switch and revert while retaining their inventory. Check resolution and Panorama support. Legacy files under `resource/flash3/images/hud_skins/diretide/` alone cannot establish compatibility. Use the engine's string handling.
-- **Music – plausible but untested globally.** 24 of 25 have sound mappings. 10850 maps the default music prefix to the TI4 prefix. C 19714C4 reads +5F8 and operates on +600, taking a reset branch to 388C4A0 on zero or calling 3889230 on nonzero. Verify an accepted ID and load dependencies before pregame, observe the transition into battle, then restore. Expect game music to follow that pack on eligible clients. Check local mute and spectator settings separately. Startup and menu music may precede the server connection.
-- **Announcer and mega-kills – plausible but untested as a pair, independent forcing unknown.** 30 announcer and 29 mega-kill entries have announcer modifiers pointing to VO sound event files. C 1971330 reads +6D8, calls 3849120, iterates returned members and resolves their IDs again. At 19713A1–19713EF the value from virtual +48 branches on 0x76 and 0x77 (118/119), selecting two outputs at +6E0 and +7B8. C 1971440/1971458 call 19FE4F0 and 19FE590, which select normal and KillingSpree handles for team 2, 3 or spectator. See S CDOTAGameRules 594D0B0 +F50 through +F64 and C C_DOTAGamerules 6640F70 +AB8 through +ACC, `m_hAnnouncerGood/Bad/Spectator` and their `_KillingSpree` variants. This suggests a **bundle** input. For example, 11870 names both 11089 and 11869. Test an eligible paired pack at mode setup, trigger a regular line and a spree, then clear. Expect different voices relative to baseline in both channels. A single leaf ID may have no members. Verify VO files, language, disabled flags, team and spectator separately. No supported S pack setter was identified.
-- **Weather – plausible but untested for suppression or a custom effect, exact weather item unknown.** Default 555 plus nine weather_type values 1–9 with soundscapes. 10704 selects 1 and day/night snow. S SetWeatherEffectsDisabled at 1E701B1 registers 1EB4C70, which compares DL with +7C4, calls DBC3B0 before changing it and stores one byte. SetCustomTerrainWeatherEffect at 1E73FEC registers 1EB2FF0 targeting +7D8, described at 486E880 for units on non-default terrain. C C_DOTAPlayerController 6681B10 has `m_nWeatherType` +964 and dynamic flag +968. First suppress and restore owned snow. Then separately try one precached terrain effect on qualifying ground. Expect suppression and a local effect respectively. Neither demonstrates selection of a weather pack, matching soundscapes or control of dynamic weather.
-- **Versus screen – plausible but untested by team.** S/C game rules `m_nTeamVersusScreen` +CA4/+82C, network array of item_definition_index_t at 5ADE800/6805AD0. 12535 references two sides' layouts, including `panorama/layout/hud/versus/dota_hud_versus_scene_winter.vxml_c` in the archive. First correlate array contents with an eligible team choice before the versus sequence. Only after verifying array bounds and team mapping try one team via a verified setter, expecting its scene to change and the other to stay stock. A late server change can miss UI caching. No new S unit expected.
+- **HUD skins – plausible but untested globally.** 95 of 96 have a hud_skin modifier. 10137
+  uses `diretide`. S 1E71EBE references SetForcedHUDSkin, 1E71F0A and 1E71F15 register the
+  script wrapper and 1EB38E0. The latter addresses +4B0, compares strings, calls DBBEB0 on
+  difference and assigns via an import. C 19714A0 conditionally jumps to 3088440. Test one
+  eligible token before HUD initialization, then clear it. Expect both clients to switch
+  and revert while retaining their inventory. Check resolution and Panorama support. Legacy
+  files under `resource/flash3/images/hud_skins/diretide/` alone cannot establish
+  compatibility. Use the engine's string handling.
+- **Music – plausible but untested globally.** 24 of 25 have sound mappings. 10850 maps the
+  default music prefix to the TI4 prefix. C 19714C4 reads +5F8 and operates on +600, taking
+  a reset branch to 388C4A0 on zero or calling 3889230 on nonzero. Verify an accepted ID
+  and load dependencies before pregame, observe the transition into battle, then restore.
+  Expect game music to follow that pack on eligible clients. Check local mute and spectator
+  settings separately. Startup and menu music may precede the server connection.
+- **Announcer and mega-kills – plausible but untested as a pair, independent forcing
+  unknown.** 30 announcer and 29 mega-kill entries have announcer modifiers pointing to VO
+  sound event files. C 1971330 reads +6D8, calls 3849120, iterates returned members and
+  resolves their IDs again. At 19713A1–19713EF the value from virtual +48 branches on 0x76
+  and 0x77 (118/119), selecting two outputs at +6E0 and +7B8. C 1971440/1971458 call
+  19FE4F0 and 19FE590, which select normal and KillingSpree handles for team 2, 3 or
+  spectator. See S CDOTAGameRules 594D0B0 +F50 through +F64 and C C_DOTAGamerules 6640F70
+  +AB8 through +ACC, `m_hAnnouncerGood/Bad/Spectator` and their `_KillingSpree` variants.
+  This suggests a **bundle** input. For example, 11870 names both 11089 and 11869. Test an
+  eligible paired pack at mode setup, trigger a regular line and a spree, then clear.
+  Expect different voices relative to baseline in both channels. A single leaf ID may have
+  no members. Verify VO files, language, disabled flags, team and spectator separately. No
+  supported S pack setter was identified. Preload the pack's sound events through the
+  engine before the test.
+- **Weather – plausible but untested for suppression or a custom effect, exact weather item
+  unknown.** Default 555 plus nine weather_type values 1–9 with soundscapes. 10704 selects
+  1 and day/night snow. S SetWeatherEffectsDisabled at 1E701B1 registers 1EB4C70, which
+  compares DL with +7C4, calls DBC3B0 before changing it and stores one byte.
+  SetCustomTerrainWeatherEffect at 1E73FEC registers 1EB2FF0 targeting +7D8, described at
+  486E880 for units on non-default terrain. C C_DOTAPlayerController 6681B10 has
+  `m_nWeatherType` +964 and dynamic flag +968. First suppress and restore owned snow. Then
+  separately try one precached terrain effect on qualifying ground. Expect suppression and
+  a local effect respectively. Neither demonstrates selection of a weather pack, matching
+  soundscapes or control of dynamic weather.
+- **Versus screen – plausible but untested by team.** S/C game rules `m_nTeamVersusScreen`
+  +CA4/+82C, network array of item_definition_index_t at 5ADE800/6805AD0. 12535 references
+  two sides' layouts, including
+  `panorama/layout/hud/versus/dota_hud_versus_scene_winter.vxml_c` in the archive. First
+  correlate array contents with an eligible team choice before the versus sequence. Only
+  after verifying array bounds and team mapping try one team via a verified setter,
+  expecting its scene to change and the other to stay stock. A late server change can miss
+  UI caching. Use a shipped Panorama layout that the client can load before the intro. No
+  new S unit expected.
 
 ### Terrain and client presentation
 
-- **Terrain/maps – blocked server-side for direct per-viewer map selection on the identified paths.** 590 is default. Twelve `map_override` modifiers replace `maps/dota.vmap`. Their matching packages exist separately under `game/dota/maps/dota_<suffix>.vpk`. The ID/suffix pairs are 11171/spring, 11316/coloseum, 11339/desert, 11444/winter, 11476/journey, 11904/autumn, 11946/reef, 12022/cavern, 12289/summer, 12921/jungle, 21441/ti10 and 36257/carnival. There are also hero_demo_main and hero_demo_spring mappings and portrait preview maps. C 52D4E78 names C_DOTA_MapOverride, 52D5010 describes testing overrides at map load, 57C92B8 is map_override. E 5870C8 describes multiplayer changelevel. Changing the server level would affect the session, with potential navigation, version and gameplay differences. It does not select someone's equipped terrain. Compare two clients joining the same dota map with different owned terrain settings. Expect client-specific terrain with identical S map identity. No entity spawn can substitute for client map loading. Separately observe S/C DataNonSpectator 59AB740/667A1D0 `m_vecWorldTreeModelReplacements` +1500/+1658 and PlayerResource S `m_vecPendingTreeModelChanges` +C98. Test one supported tree replacement only after model precache, expecting a tree change without changing the map. **Unknown** for this partial path, including spectator scope.
-- **Map effects – unknown.** 18380, 18713, 24892 and 29301 have expiry dates and map_shader, portrait_shader or post_effect_shader materials. S 4E6C670/C 5910FD0 identify the slot. These are client rendering inputs. No S selector established. Compare one eligible event against normal play, expecting a shader change on the map or portrait without a map change. Client material readiness is required, no S unit expected.
-- **Cursor packs – blocked server-side on the examined paths.** 10540 points to `resource/cursor/workshop/berserker_centaur`, where the index includes icon.png. C 5910E48 names cursor_pack and 57241E8 CursorPacks. Compare different client selections on the same connection. Expect a local pointer change only. A preview image cannot establish a loaded cursor. No server spawn, model precache or input-control workaround.
-- **Loading screens – blocked server-side for the joining client's own pre-connect selection.** 10023 maps to `panorama/images/loadingscreens/infinite_waves_loading_screen/loadingscreen_tga.vtex_c`. C 5677620 names the picker, 5677740 the selected event and 57F5C48 the background image. Compare two joins with different client selections and record the time relative to the first plugin callback. Expect an already chosen local image. No server entity or post-connect precache can retroactively change it. 25 hero-slot definitions also have mvp_map_override modifiers. C 57C7258 names dota_override_mvp_map. **Unknown** for a server-driven end screen. Compare two owned MVP presentations at match end, checking scene and portrait separately.
-- **Emoticons – blocked server-side for inventory unlock or picker changes.** No player slot. 65 `emoticon_unlock` tools (60 tool and five emoticon_tool prefabs) have slot none. Example 16780 names ID 101. `scripts/emoticons_definitions.txt` references 363 readable dictionaries with 1,990 distinct numeric keys in total, including the UTF-16LE default `scripts/emoticons.txt`. Decode BOMs before counting. C 58465A0 names DOTAEmoticonSelected. S/C 3828564/43BDB64 give the embedded CDOTAUserMsg_ChatWheel definition including emoticon_id, also field 5 in `game/shared/dota/dota_usermessages.proto` from local hl2sdk-dota 8dcbf239. A message is a **plausible but untested** display path. Observe one normal authorized use and compare the received image with the ID and picker before/after. Expect one transient display and unchanged entitlements. No server entity. Depend on client aliases/resources and account checks, never forge another player's chat.
+- **Terrain/maps – blocked server-side for direct per-viewer map selection on the
+  identified paths.** 590 is default. Twelve `map_override` modifiers replace
+  `maps/dota.vmap`. Their matching packages exist separately under
+  `game/dota/maps/dota_<suffix>.vpk`. The ID/suffix pairs are 11171/spring, 11316/coloseum,
+  11339/desert, 11444/winter, 11476/journey, 11904/autumn, 11946/reef, 12022/cavern,
+  12289/summer, 12921/jungle, 21441/ti10 and 36257/carnival. There are also hero_demo_main
+  and hero_demo_spring mappings and portrait preview maps. C 52D4E78 names
+  C_DOTA_MapOverride, 52D5010 describes testing overrides at map load, 57C92B8 is
+  map_override. E 5870C8 describes multiplayer changelevel. Changing the server level would
+  affect the session, with potential navigation, version and gameplay differences. It does
+  not select someone's equipped terrain. Compare two clients joining the same dota map with
+  different owned terrain settings. Expect client-specific terrain with identical S map
+  identity. No entity spawn can substitute for client map loading. Separately observe S/C
+  DataNonSpectator 59AB740/667A1D0 `m_vecWorldTreeModelReplacements` +1500/+1658 and
+  PlayerResource S `m_vecPendingTreeModelChanges` +C98. Test one supported tree replacement
+  only after model precache, expecting a tree change without changing the map. **Unknown**
+  for this partial path, including spectator scope.
+- **Map effects – unknown.** 18380, 18713, 24892 and 29301 have expiry dates and
+  map_shader, portrait_shader or post_effect_shader materials. S 4E6C670/C 5910FD0 identify
+  the slot. These are client rendering inputs. No S selector established. Compare one
+  eligible event against normal play, expecting a shader change on the map or portrait
+  without a map change. Client material readiness is required, no S unit expected.
+- **Cursor packs – blocked server-side on the examined paths.** 10540 points to
+  `resource/cursor/workshop/berserker_centaur`, where the index includes icon.png. C
+  5910E48 names cursor_pack and 57241E8 CursorPacks. Compare different client selections on
+  the same connection. Expect a local pointer change only. A preview image cannot establish
+  a loaded cursor. No server spawn, model precache or input-control workaround.
+- **Loading screens – blocked server-side for the joining client's own pre-connect
+  selection.** 10023 maps to
+  `panorama/images/loadingscreens/infinite_waves_loading_screen/loadingscreen_tga.vtex_c`.
+  C 5677620 names the picker, 5677740 the selected event and 57F5C48 the background image.
+  Compare two joins with different client selections and record the time relative to the
+  first plugin callback. Expect an already chosen local image. No server entity or
+  post-connect precache can retroactively change it. 25 hero-slot definitions also have
+  mvp_map_override modifiers. C 57C7258 names dota_override_mvp_map. **Unknown** for a
+  server-driven end screen. Compare two owned MVP presentations at match end, checking
+  scene and portrait separately.
+- **Emoticons – blocked server-side for inventory unlock or picker changes.** No player
+  slot. 65 `emoticon_unlock` tools (60 tool and five emoticon_tool prefabs) have slot none.
+  Example 16780 names ID 101. `scripts/emoticons_definitions.txt` references 363 readable
+  dictionaries with 1,990 distinct numeric keys in total, including the UTF-16LE default
+  `scripts/emoticons.txt`. Decode BOMs before counting. C 58465A0 names
+  DOTAEmoticonSelected. S/C 3828564/43BDB64 give the embedded CDOTAUserMsg_ChatWheel
+  definition including emoticon_id, also field 5 in
+  `game/shared/dota/dota_usermessages.proto` from local hl2sdk-dota 8dcbf239. A message is
+  a **plausible but untested** display path. Observe one normal authorized use and compare
+  the received image with the ID and picker before/after. Expect one transient display and
+  unchanged entitlements. No server entity. Depend on client aliases/resources and account
+  checks, never forge another player's chat.
 
 ### Effects and other inventory records
 
-S 48D0468/48D04C8/48D0528 name CreateParticle, CreateParticleForPlayer and CreateParticleForTeam. S 48D0B08/48D05C0 name DestroyParticle and ReleaseParticleIndex. These are leads for **additional** scoped visuals. Validate calls, recipient filtering, resource loading, attachment indices and cleanup first. Precache referenced particle systems and any material, sound and snapshot dependencies. Use short-lived effects attached to existing objects. A duplicate visual, leaked visibility, unsupported event or missed cleanup is a failure.
+S 48D0468/48D04C8/48D0528 name CreateParticle, CreateParticleForPlayer and
+CreateParticleForTeam. S 48D0B08/48D05C0 name DestroyParticle and ReleaseParticleIndex.
+These are leads for **additional** scoped visuals. Validate calls, recipient filtering,
+resource loading, attachment indices and cleanup first. Precache referenced particle
+systems and any material, sound and snapshot dependencies. Use short-lived effects attached
+to existing objects. A duplicate visual, leaked visibility, unsupported event or missed
+cleanup is a failure.
 
 Category and status | Control and evidence | Minimal test and expected observation
 ---|---|---
@@ -140,19 +479,130 @@ Kill and death, **unknown** for replacement | 863 is the single kill slot defaul
 multikill_banner, **plausible but untested** for hiding, **unknown** for choosing | 10731 and 11548 have no visual modifiers. C 531BA40 and 531BC10 name compendium16 and compendium14 first-blood particles. S/C game rules `m_bHideKillMessageHeaders` +4A4/+104 and S 48874C0 describe header visibility. | Compare one stock double kill with headers visible and hidden, then compare eligible client banners separately. Expect suppression independent of chosen artwork. No new S unit.
 streak_effect, **unknown** | Four of five definitions have top bar, portrait and health bar keys. 13810 matches C 59066C8 top-bar particle. C 5903278 names dota_set_top_bar_streak_effect. Client UI consumption is likely. | Observe first threshold, next level and streak end for an equipped player. Expect matching UI transitions and reset. Verify local and observer views. A world particle cannot replace a HUD class.
 
-Records outside the slot tables still matter for compatibility. Counts overlap where one tool has several uses.
+Records outside the slot tables still matter for compatibility. Counts overlap where one
+tool has several uses.
 
-- **Seasonal tool effects – unknown.** 117 tool-prefab definitions have visual modifiers, 56 with particle substitutions. 34243 tests effects_mask for fountain regeneration. S/C PlayerResourcePlayerEventData_t 59BAAF0/66A3BE0 `m_iEventEffectsMask` +40 has matching network RTTI 5AF9260/68263F0. Compare an eligible event player with a control at the fountain. Expect a mask/visual correlation only if this is the relevant input. Never set reward bits. 17253, 17480 and 17538 include older tower overrides. Bundle 34450 also has a Roshan client modifier. Apply the same world tests. Preview modifiers targeting npc_dota_loadout_generic are insufficient evidence of gameplay support.
-- **River paint – plausible but untested as a temporary shared effect.** 14 expired River Vial tools in `none` (17022–17027, 17047, 17316–17322). S/C game rules `m_nRiverType` +C60/+7E8 has network RTTI 5ADE690/6805960. S 48866F8/4886740 name SetRiverPaint/ClearRiverPaint. Only in a mode supporting this operation, observe a permitted short paint and clear. Expect a shared river change and timed restoration, with stock materials and no new unit. Do not consume a tool or change an item ID.
-- **Speech, stickers, showcases and unlocks.** 15 misc entries have speech modifiers (10001, TLK_DOTA_INTHEBAG, S 4E700B8/C 591B73C). Delivery **unknown**. Compare one permitted prediction with a normal response, expecting a scoped voice/chat line if supported. Preload VO, avoid impersonation. 1,506 stickers (232 with sticker_back), 28 sticker capsules, 172 showcase decorations, 154 style_unlock tools, 16 hero_statue_forge and one hero_statue_reforgeitem are examples outside normal slot selection. C 5919B00/5884328 identify dynamic_sticker and DOTAShowcaseDecoration. C 43AF5E0 and S 3882C50 name ClientToGCEquipItems. **Blocked server-side** for account/profile changes. Compare a stock user-selected profile decoration (e.g. 27160) before and after a local match. Expect no account change from the server. No S asset creation. A capsule, bundle, league pass, autograph, card, key, pennant or recipe is not a new equip slot merely because it has an icon or preview model.
+- **Seasonal tool effects – unknown.** 117 tool-prefab definitions have visual modifiers,
+  56 with particle substitutions. 34243 tests effects_mask for fountain regeneration. S/C
+  PlayerResourcePlayerEventData_t 59BAAF0/66A3BE0 `m_iEventEffectsMask` +40 has matching
+  network RTTI 5AF9260/68263F0. Compare an eligible event player with a control at the
+  fountain. Expect a mask/visual correlation only if this is the relevant input. Never set
+  reward bits. 17253, 17480 and 17538 include older tower overrides. Bundle 34450 also has
+  a Roshan client modifier. Apply the same world tests. Preview modifiers targeting
+  npc_dota_loadout_generic are insufficient evidence of gameplay support.
+- **River paint – plausible but untested as a temporary shared effect.** 14 expired River
+  Vial tools in `none` (17022–17027, 17047, 17316–17322). S/C game rules `m_nRiverType`
+  +C60/+7E8 has network RTTI 5ADE690/6805960. S 48866F8/4886740 name
+  SetRiverPaint/ClearRiverPaint. Only in a mode supporting this operation, observe a
+  permitted short paint and clear. Expect a shared river change and timed restoration, with
+  stock materials and no new unit. Do not consume a tool or change an item ID.
+- **Speech, stickers, showcases and unlocks.** 15 misc entries have speech modifiers
+  (10001, TLK_DOTA_INTHEBAG, S 4E700B8/C 591B73C). Delivery **unknown**. Compare one
+  permitted prediction with a normal response, expecting a scoped voice/chat line if
+  supported. Preload VO, avoid impersonation. 1,506 stickers (232 with sticker_back), 28
+  sticker capsules, 172 showcase decorations, 154 style_unlock tools, 16 hero_statue_forge
+  and one hero_statue_reforgeitem are examples outside normal slot selection. C
+  5919B00/5884328 identify dynamic_sticker and DOTAShowcaseDecoration. C 43AF5E0 and S
+  3882C50 name ClientToGCEquipItems. **Blocked server-side** for account/profile changes.
+  Compare a stock user-selected profile decoration (e.g. 27160) before and after a local
+  match. Expect no account change from the server. No S asset creation. A capsule, bundle,
+  league pass, autograph, card, key, pennant or recipe is not a new equip slot merely
+  because it has an icon or preview model.
+
+## Framework boundary and order of work
+
+### Existing foundation and missing services
+
+ABI 8 exposes console commands, map lifecycle, game time and timers, GameStateChanged,
+EntityKilled and PlayerUsedAbility. [IEntities](../src/managed/DotaSharp.API/Entities.cs)
+can page through 64 indices at a time, filter by designer name, capture a scoped EntityRef,
+recheck it and read health. The managed snapshot is only index and designer name. The
+five-minute lifetime in [entities.h](../src/native/entities.h) still applies. Current
+schema diagnostics and the built-in scalar reader cannot traverse the item path above. See
+[entity design](ENTITIES.md) for generational invalidation and the proposed write limits.
+No cosmetics feature was added by this study.
+
+Missing generic capability | Framework responsibility | Plugin responsibility
+---|---|---
+Typed observations | Verify nested schema types, base offsets, widths, array capacity, count and stride. Return bounded copies and validated handle references, including explicit unsupported, stale and absent results. If necessary add read-only bounded network table observations with a versioned decoder. | Supply the slot catalog, expected types and relevant fields. Correlate item and entity snapshots and report partial results without inventory dumps.
+Players and lifetimes | Provide authenticated player/session identity, team and control relationships. Add scoped creation, spawn, removal, model-change, reconnect and precache callbacks. Support late attachment via bounded rescan and safe deferred work. | Decide owner versus controller, shared team/object policy, consent, eligible styles and conflicts. Track illusion, transformation, respawn and spectator rules. Never key by bare entity index or player slot.
+Writes and resources | Gate each supported engine operation separately. Validate object, build, arguments and authority. Offer verified setters with correct notification and scoped precache, attachment, creation, destruction and restoration operations. No arbitrary pointer access. | Resolve dependencies, choose compatible models, materials, animation sets and event timing. Apply idempotent changes, restore only state still owned by this plugin and remove only its children.
+Presentation | Verify typed game-mode inputs, recipient filters and temporary effect/sound lifetimes separately. Reject unavailable or unsafe scopes and expose reason counters. | Keep per-viewer, team and shared choices distinct. Preserve fog, accessibility, audio preferences and readability. Report unsupported UI choices explicitly.
+
+The framework should keep all native access on the server thread. Revalidate each ref, full
+serial, owner and map before use, including delayed work. Scope cleanup to plugin, map and
+Meta lifetimes, including late loads, disconnect, replacement and cancellation. If a
+necessary asset missed precache, wait for the next eligible map. Invalidate cached metadata
+on build or schema change. A missing optional resolver should disable its own capability
+and leave lower-level reads, events, timers and map names intact. Future build-specific
+signatures belong in separate validated gamedata groups. Never require client.dll on a
+dedicated host. Client RVAs in this document are evidence only.
+
+**Replication check.** S DBBECC and DBC3CC recover the game-mode base by subtracting 4B0
+and 7C4 respectively. S DBBF77/DBC477 put those displacements into separate one-element
+paths and call the object's virtual +E8 at DBBF80/DBC480 before assignment. This agrees
+with the slot 29 lead in the entity design. It does not supply the path for an embedded
+item field, vector element or arbitrary network array. Prefer the actual supported
+operation. Never double-notify, copy a live CUtlString, or write raw nested data.
+
+**Resource check.** S 48D24A0/48D2510 name PrecacheResource/PrecacheModel. S 3775818 names
+SpawnEntityFromTableSynchronous. The description at 48D1A50 for PrecacheItemByNameSync
+refers to gameplay items. There is no evidence it accepts a cosmetic defindex. Validate
+availability, allowed phase, parent/owner order, baseline publication, rollback and asset
+limits on each host. Script labels do not establish that a console or native binding is
+available.
+
+### Recommended sequence
+
+1. **Read only.** Extend milestone 10 with checked handle vectors and inline item-view
+   reads. Start with one manually identified hero, one known weapon and an owner
+   cross-check. Record omissions and correlate legitimate loadout changes with the table.
+   Stop if S has neither an applicable view nor a supported operation. Establish milestone
+   11 identity before automatic targeting.
+2. **Prove one reversible operation.** Finish milestone 10 slice 4 on a supported simple
+   change and verify client receipt. A mode weather toggle has unusually clear offline
+   evidence if a mode object and authorized setter can be validated. A scalar test does not
+   qualify an embedded view. Add independent resource and lifecycle support. Test fake
+   readers, malformed lengths, stale and reused handles, teardown mid-operation, reload,
+   late join and missing data before live work.
+3. **One physical part.** Use a permitted stock weapon and test the smallest safe change,
+   readback, client rendering and restoration. Only escalate to supported re-equip or
+   managed attachment lifecycle if the simple path fails. Recheck both local modes, owner
+   and observer, respawn and map reset.
+4. **Separate extensions.** Try couriers, wards and simple scoped particles. Test the mode
+   HUD and audio paths and team versus screen independently. Add style dependencies,
+   summons, arcana and persona only after the simple cases. Evaluate shared world models
+   last with two viewpoints and gameplay invariants. Leave client-only UI and inventory
+   operations unavailable unless a supported server mechanism emerges.
+
+### Valve rules and release boundary
+
+The [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/) §2.E
+covers hosting with included dedicated server software. §§2.G and 4 restrict reverse
+engineering, modification, unauthorized interference and cheating, subject to the
+applicable terms and legal exceptions. The
+[Dota team warns about applications reading live client data](https://steamcommunity.com/games/dota2/announcements/detail/3677788723152833274?l=english).
+Use stock clients and ordinary visual observations, never a live client memory reader.
+
+Valve's
+[server operator notice](https://www.mail-archive.com/csgo_servers@list.valvesoftware.com/msg11235.html)
+and [historical operation guidelines](https://blog.counter-strike.net/server_guidelines/)
+address **CS:GO**, including temporary access to unowned items and false inventories. The
+old blog may redirect. I found no equivalent Dota-specific permission for this plugin.
+Treat unowned items, false inventory, unlocking, rewards, sale and public deployment as
+outside this plan. Keep tests local, authorized and noncommercial. LAN and `-insecure` are
+test conditions, never evidence of permission. Resolve applicable terms with Valve before
+deployment.
 
 ## Catalog evidence
 
-**Proven offline** means a particular file, relationship in the data or instruction was observed. It never certifies a working cosmetic switch. **Plausible but untested** means there is a specific server candidate. **Blocked server-side** means the proposed server-only interface lacks a required client or account operation. It is scoped to the paths examined. **Unknown** means there is insufficient evidence to locate the controlling path.
-
 ### Build and reproducibility
 
-Installed Windows x64 `game/dota/steam.inf` reports ClientVersion and ServerVersion 7052, SourceRevision 11365878. All four PE machine types are 0x8664. Below and throughout, S and C mean `game/dota/bin/win64/server.dll` and `client.dll`, E and SS mean `game/bin/win64/engine2.dll` and `schemasystem.dll`. RVAs are hexadecimal relative to the named image. These are inspection coordinates, never a portable ABI.
+Installed Windows x64 `game/dota/steam.inf` reports ClientVersion and ServerVersion 7052,
+SourceRevision 11365878. All four PE machine types are 0x8664. Below and throughout, S and
+C mean `game/dota/bin/win64/server.dll` and `client.dll`, E and SS mean
+`game/bin/win64/engine2.dll` and `schemasystem.dll`. RVAs are hexadecimal relative to the
+named image. These are inspection coordinates, never a portable ABI.
 
 PE | TimeDateStamp | SizeOfImage | SHA-256
 ---|---|---|---
@@ -161,18 +611,48 @@ C | 6B2C2739 | 7C9E000 | `7a52902d98fa9e688e7969288a4b465d10262ac49874aac4c06bf9
 E | 6B25CA1E | 972000 | `8f000c815a5a1e2bc36bfdc23dd3a86b32df616c79524fb68f7364d23d0f5a78`
 SS | 6B1050DB | 74000 | `29e48f57db6e99d5826bcfdd810ec859dea604a575d36a184d8cb33cc260bf02`
 
-S and E match `build`, SS matches `schema_module` in [dota.gamedata](../gamedata/dota.gamedata). No C profile to compare. Recheck after any update.
+S and E match `build`, SS matches `schema_module` in
+[dota.gamedata](../gamedata/dota.gamedata). No C profile to compare. Recheck after any
+update.
 
-1. Walk the v2 directory tree in `game/dota/pak01_dir.vpk` (401,175 paths). Combine preload and archive bytes and check each read against the directory CRC32. `scripts/items/items_game.txt` (archive 244, 52,679,931 bytes) has SHA-256 `042bfb227e98e7aa97b9ba4e8211872e707eb3e4f14c17a1914c15ab12b5a54a`. All item IDs below index its `items_game/items`. Keep duplicate KV keys, especially visual modifiers.
-2. Count each numeric definition once, including defaults, expired and hidden entries. Use explicit `item_slot`, else its named prefab's slot (51 prefabs). Fold case for one `Legs`. A separate line-based scan of top-level item blocks agreed by ID on all 26,809 slots including absences. These are data counts. Eligibility, active event, styles, bundles, availability, ownership and engine fallback rules can all change what can actually be selected.
-3. Group by `player_loadout_slots` (0–31, 2,815 definitions), then the remaining named slots (11,787), literal `none` (12,065) and absent (142). Of the last two groups, `none` includes tools, bundles, leagues, chests, stickers, cards, showcases, courier parts and more. Missing slots are 56 socket gems and 86 dynamic recipes. Separate dictionaries such as `items_autographs` are outside the definition count.
-4. Follow all 130 `#base` lines in `scripts/npc/npc_heroes.txt` (archive 701) into `scripts/npc/heroes/`. Read `DOTAHeroes/<hero>/ItemSlots`, excluding base and target_dummy which have no rows. Both the parsed rows and a separate count of SlotName lines give 1,553 across 128 enabled heroes, 62 distinct declared names. Check SlotIndex explicitly. Lich repeats three effect names at different indices. Seven item names for slots have no declared row (`weapon2`, `offhand_weapon2`, persona ability effects 5–9).
+1. Walk the v2 directory tree in `game/dota/pak01_dir.vpk` (401,175 paths). Combine preload
+   and archive bytes and check each read against the directory CRC32.
+   `scripts/items/items_game.txt` (archive 244, 52,679,931 bytes) has SHA-256
+   `042bfb227e98e7aa97b9ba4e8211872e707eb3e4f14c17a1914c15ab12b5a54a`. All item IDs below
+   index its `items_game/items`. Keep duplicate KV keys, especially visual modifiers.
+2. Count each numeric definition once, including defaults, expired and hidden entries. Use
+   explicit `item_slot`, else its named prefab's slot (51 prefabs). Fold case for one
+   `Legs` (5844, Death Shadow Boots). A separate line-based scan of top-level item blocks
+   agreed by ID on all 26,809 slots including absences. These are data counts. Eligibility,
+   active event, styles, bundles, availability, ownership and engine fallback rules can all
+   change what can actually be selected.
+3. Group by `player_loadout_slots` (0–31, 2,815 definitions), then the remaining named
+   slots (11,787), literal `none` (12,065) and absent (142). Of the last two groups, `none`
+   includes tools, bundles, leagues, chests, stickers, cards, showcases, courier parts and
+   more. Missing slots are 56 socket gems and 86 dynamic recipes. Separate dictionaries
+   such as `items_autographs` are outside the definition count.
+4. Follow all 130 `#base` lines in `scripts/npc/npc_heroes.txt` (archive 701) into
+   `scripts/npc/heroes/`. Read `DOTAHeroes/<hero>/ItemSlots`, excluding base and
+   target_dummy which have no rows. Both the parsed rows and a separate count of SlotName
+   lines give 1,553 across 128 enabled heroes, 62 distinct declared names. Check SlotIndex
+   explicitly. Lich repeats three effect names at different indices. Seven item slot names
+   have no declared row (`weapon2`, `offhand_weapon2`, persona ability effects 5–9).
 
 ### Edge cases to preserve
 
-- `player_loadout` alone misses courier 12148 and includes 12 `none` entries (two leagues, three chests, seven tools). Default Cursor Pack 202, Default Roshan 801, versus screen 13801 and leagues 17422/17427 explicitly say `weapon`. Loading screen 27299 says `head`. Thus prefab totals for cursor/roshan/versus/loading are 22/5/11/2,173 respectively. Even a socket gem, 3038, appears in a named slot.
-- The second table includes 22 shared `all` definitions, 14 without hero keys, and 25 ambient definitions targeting nonheroes (e.g. wards 7555/7556 and towers 14293/14294). Ignore nested nonhero keys such as the two asset modifiers in 9634 when joining. 8316 and 8366 each list multiple heroes.
-- 22 explicit hero links have no matching declared slot. Keep them out of automatic selection pending live evidence. They are Keeper of the Light 256, Troll Warlord 374/379/380, Luna 453, Gyrocopter 5971 and Tiny 493–496, 6866–6869, 6886, 6998–7000, 7266–7268 and 7274.
+- `player_loadout` alone misses courier 12148 and includes 12 `none` entries (two leagues,
+  three chests, seven tools). Default Cursor Pack 202, Default Roshan 801, versus screen
+  13801 and leagues 17422/17427 explicitly say `weapon`. Loading screen 27299 says `head`.
+  Thus prefab totals for cursor/roshan/versus/loading are 22/5/11/2,173 respectively. Even
+  a socket gem, 3038, appears in a named slot.
+- The hero slot totals include 22 shared `all` definitions, 14 without hero keys, and 25
+  ambient definitions targeting nonheroes (e.g. wards 7555/7556 and towers 14293/14294).
+  Ignore nested nonhero keys such as the two asset modifiers in 9634 when joining. 8316 and
+  8366 each list multiple heroes.
+- 22 explicit hero links have no matching declared slot. Keep them out of automatic
+  selection pending live evidence. They are Keeper of the Light 256, Troll Warlord
+  374/379/380, Luna 453, Gyrocopter 5971 and Tiny 493–496, 6866–6869, 6886, 6998–7000,
+  7266–7268 and 7274.
 
 ### Player slots
 
@@ -287,7 +767,10 @@ Slot | Declared rows | Definitions | Of which all
 
 ### Hero detail
 
-Each entry is `SlotIndex/SlotName=count`. Prepend `npc_dota_hero_` to the row key. Counts join an explicit hero key or `all=1` to a matching slot name. They include shared defaults, repeat shared definitions and retain gaps and repeated names. Zero means no match by this rule. The numbers are independent of hero ID.
+Each entry is `SlotIndex/SlotName=count`. Prepend `npc_dota_hero_` to the row key. Counts
+join an explicit hero key or `all=1` to a matching slot name. They include shared defaults,
+repeat shared definitions and retain gaps and repeated names. Zero means no match by this
+rule. The numbers are independent of hero ID.
 
 Hero | Declared slots and matching definitions
 ---|---
