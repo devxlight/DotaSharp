@@ -9,7 +9,8 @@ recipient scope and persistence require live observations.
 - [x] Installed module identities and VPK-derived catalog
 - [x] Hero slots, wearable entities, styles, gems, personas and effects
 - [x] Couriers, wards, buildings, neutral objectives and lane units
-- [ ] Terrain, weather, audio, HUD and other player presentation slots
+- [x] Audio, HUD, weather and team versus presentation
+- [ ] Terrain, effects, client presentation and unslotted items
 - [ ] Shared framework capabilities, plugin policy and implementation order
 
 ## Reading the evidence and running future probes
@@ -74,6 +75,32 @@ Tormentor, **unknown** | 29339, 29588 and 34576 target `npc_dota_miniboss`. The 
 Ancient, **unknown** | 34471 targets both forts with client models, 24119 specifies a model_player and particle/sound modifiers, 35950 includes event animation and monster assets. C has an additional decoration spawner. | Compare one eligible fort on load, then a stock decoration event. Expect a client prop or replacement and corresponding animation independent of fort health. Verify teardown. Avoid creating a duplicate structure.
 
 **Proven offline for the Ancient event only.** `resource/game.gameevents` declares `dota_ancient_decoration_event` with entindex, teamnumber and eventname. S 162D06E references it before an indirect call. S 20AD903–20ADA09 references the event, three keys and wisdom_shrine_activated. C 1FA33CD–1FA34E0 references those keys and defeat/victory. C 1FA8713–1FA88C5 references RadiantAncientDecoration, DireAncientDecoration, origin, angles, owner and `CEntitySpawner<class C_DOTA_AncientDecorationProp>::Spawn`. This is evidence for an animation/event and local prop path. The event has no item ID. Its transmission and the selection source still need observation.
+
+## Mode, team and client presentation
+
+### Different numbering systems
+
+**Proven offline.** The `DOTA_LOADOUT_TYPE_*` records have a 0x20 stride with numeric value at +8. S 4E6D7E0/C 5912140 give COURIER 117, then ANNOUNCER 118 and MEGA_KILLS 119. MUSIC through PET_EFFIGY are 120–148 in the order of [player slots](#player-slots) 3–31. NONE is 149. C 66FFED0 starts a corresponding string pointer sequence at announcer. The native hero range includes ABILITY_ATTACK 24 and a second persona range, even though neither has a matching 7052 item slot here. Never use a per-hero SlotIndex or player table index as a native loadout type.
+
+### Server inputs with specific client evidence
+
+CDOTABaseGameMode (S 58ECB80) and C_DOTABaseGameMode (C 65F2070) have these corresponding fields. A mode-level setting is a candidate for shared presentation. No player-specific selector was established. The HUD, audio and weather tests require existing mode objects and the corresponding client resources, with no new server presentation entity expected.
+
+Field | S/C displacement | S/C network wrapper RTTI | Wrapped value
+---|---|---|---
+m_ForcedHUDSkin | +4B0/+5F0 | 5AD7540/67FE830 | CUtlString
+m_nForcedMusicPackItemDef | +4B8/+5F8 | 5AD75B0/67FE8A0 | item_definition_index_t
+m_nForcedAnnouncerPackItemDef | +598/+6D8 | 5AD7660/67FE950 | item_definition_index_t
+m_bAreWeatherEffectsDisabled | +7C4/+904 | 5AD87D0/67FFB30 | bool
+m_sCustomTerrainWeatherEffect | +7D8/+918 | 5AD8AD0/67FFE30 | CUtlString
+
+S 1E94C5D–1E94D07 and C 1969118–19691C2 reference the OnForcedHUDSkinChanged, OnForcedMusicPackChanged and OnForcedAnnouncerPackChanged names. C 194A8BD–194A9A3 supplies function addresses 19714A0, 19714C0 and 19712F0 respectively. These specific callbacks are stronger evidence than merely finding a field on both sides.
+
+- **HUD skins – plausible but untested globally.** 95 of 96 have a hud_skin modifier. 10137 uses `diretide`. S 1E71EBE references SetForcedHUDSkin, 1E71F0A/15 register the script wrapper and 1EB38E0. The latter addresses +4B0, compares strings, calls DBBEB0 on difference and assigns via an import. C 19714A0 conditionally jumps to 3088440. Test one eligible token before HUD initialization, then clear it. Expect both clients to switch and revert while retaining their inventory. Check resolution and Panorama support. Legacy files under `resource/flash3/images/hud_skins/diretide/` alone cannot establish compatibility. Use the engine's string handling.
+- **Music – plausible but untested globally.** 24 of 25 have sound mappings. 10850 maps the default music prefix to the TI4 prefix. C 19714C4 reads +5F8 and operates on +600, taking a reset branch to 388C4A0 on zero or calling 3889230 on nonzero. Verify an accepted ID and load dependencies before pregame, observe the transition into battle, then restore. Expect game music to follow that pack on eligible clients. Check local mute and spectator settings separately. Startup and menu music may precede the server connection.
+- **Announcer and mega-kills – plausible but untested as a pair, independent forcing unknown.** 30 announcer and 29 mega-kill entries have announcer modifiers pointing to VO sound event files. C 1971330 reads +6D8, calls 3849120, iterates returned members and resolves their IDs again. At 19713A1–19713EF the value from virtual +48 branches on 0x76 and 0x77 (118/119), selecting two outputs at +6E0 and +7B8. C 1971440/1971458 call 19FE4F0 and 19FE590, which select normal and KillingSpree handles for team 2, 3 or spectator. See S CDOTAGameRules 594D0B0 +F50 through +F64 and C C_DOTAGamerules 6640F70 +AB8 through +ACC, `m_hAnnouncerGood/Bad/Spectator` and their `_KillingSpree` variants. This suggests a **bundle** input. For example, 11870 names both 11089 and 11869. Test an eligible paired pack at mode setup, trigger a regular line and a spree, then clear. Expect different voices relative to baseline in both channels. A single leaf ID may have no members. Verify VO files, language, disabled flags, team and spectator separately. No supported S pack setter was identified.
+- **Weather – plausible but untested for suppression or a custom effect, exact weather item unknown.** Default 555 plus nine weather_type values 1–9 with soundscapes. 10704 selects 1 and day/night snow. S SetWeatherEffectsDisabled at 1E701B1 registers 1EB4C70, which compares DL with +7C4, calls DBC3B0 before changing it and stores one byte. SetCustomTerrainWeatherEffect at 1E73FEC registers 1EB2FF0 targeting +7D8, described at 486E880 for units on non-default terrain. C C_DOTAPlayerController 6681B10 has `m_nWeatherType` +964 and dynamic flag +968. First suppress and restore owned snow. Then separately try one precached terrain effect on qualifying ground. Expect suppression and a local effect respectively. Neither demonstrates selection of a weather pack, matching soundscapes or control of dynamic weather.
+- **Versus screen – plausible but untested by team.** S/C game rules `m_nTeamVersusScreen` +CA4/+82C, network array of item_definition_index_t at 5ADE800/6805AD0. 12535 references two sides' layouts, including `panorama/layout/hud/versus/dota_hud_versus_scene_winter.vxml_c` in the archive. First correlate array contents with an eligible team choice before the versus sequence. Only after verifying array bounds and team mapping try one team via a verified setter, expecting its scene to change and the other to stay stock. A late server change can miss UI caching. No new S unit expected.
 
 ## Catalog evidence
 
