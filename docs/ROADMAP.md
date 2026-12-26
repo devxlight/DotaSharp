@@ -103,9 +103,20 @@ the shared address resolver. The milestone numbers below remain stable.
     26/26, and `ds_test_timers` passed. The commands may have sampled at
     different moments, but the reason for the 16 versus 26 difference
     is unconfirmed. Kill log lines were not reported.
-    Slice 2 is implemented on ABI 7. Plugin-owned references and bounded
-    enumeration await [listen and dedicated checks](PLUGINS.md#milestone-10-slice-2-checks),
-    including slot reuse, map change and reload. Later slices will resolve
+    The user reports slice 2 checks passed on build 7052, `25b8926`
+    (ABI 7), on local listen and dedicated servers. Both passed listing,
+    pagination, exact name filters and zero results for a nonexistent name.
+    Dedicated also checked `next=end` and usage help for `-1`. Held hero
+    references stayed valid, a held creep reference became invalid after
+    death, and map change invalidated references. TestPlugin reload and
+    Meta unload/load left no held reference. Five-minute expiry passed.
+    Dedicated index 1313 kept handle `0x93100521` while its reference
+    became invalid. Listen index 1347 showed the same class and its
+    earlier handle was not captured. After Meta reload, listen reported
+    kills 18/18 and timers PASS. Dedicated reported three registrations
+    and timers PASS, with kills 0/0 before any kill and kill logs later.
+    Live reuse of the same index by a new occupant remains pending and
+    has offline test coverage. Later slices will resolve
     field types at runtime, read a known field and verify a supported
     write on a test entity. Reject mismatched types and stale handles.
 11. **Player management.** Track connect, authentication, team, hero,

@@ -451,7 +451,8 @@ and bots active. Capture console output directly in each mode.
    Run `ds_entity_list`, then `ds_entity_list 64`. Expect increasing
    indices in 0–63 and 64–127 respectively, with `next=64` and `next=128`.
    Run `ds_entity_list 32766` for `next=end` and `ds_entity_list -1` for usage.
-2. Run `ent_find npc_dota_hero_`. Choose a living hero on listen and a
+2. Run `sv_cheats 1` before using `ent_find`, then run
+   `ent_find npc_dota_hero_`. Choose a living hero on listen and a
    living bot hero on dedicated. Substitute its decimal index for `N` and
    full designer name for `NAME` below. Compare `ent_find_index N`,
    `ds_entity N`, `ds_entity_list N` and `ds_entity_list N NAME`. Record the

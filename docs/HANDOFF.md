@@ -33,9 +33,21 @@ Testing is limited to a local server.
   The installed `dota.gamedata` SHA-256 is
   `BC4E1B2885523C2E7B86E18844F2212FDB865AA3658282A40AE743E52801C34F`.
   ThrowingPlugin was absent. Dota was not launched.
-- Milestone 10 slice 2 is implemented on ABI 7. Both
-  [local server checks](PLUGINS.md#milestone-10-slice-2-checks)
-  are pending. Use a matching framework and TestPlugin for the new
+- The user reports that the milestone 10 slice 2 checks passed on build
+  7052, `25b8926` (ABI 7), on local listen and dedicated servers. Both
+  verified listing and pagination, exact name filtering and zero results
+  for a nonexistent name. Dedicated also verified `next=end` and usage
+  help for `-1`. Held hero references stayed valid. A held creep reference
+  became invalid after death. Map change invalidated references, and
+  TestPlugin reload and Meta unload/load left no held reference.
+  Five-minute expiry passed. Dedicated index 1313 retained handle
+  `0x93100521` while the reference became invalid. Listen index 1347
+  showed the same class and the earlier handle was not captured.
+  After Meta reload, listen reported `entity_killed` 18/18 and timers PASS.
+  Dedicated showed three registrations and timers PASS. Its `ds_events`
+  sample was 0/0 before any kill, and kill logs appeared later.
+  Live reuse of the same index by a new occupant remains pending and
+  has offline test coverage. Use a matching framework and TestPlugin for
   `ds_entity_list`, `ds_entity_hold` and `ds_entity_check` commands.
   The managed API, ABI and plugin tests passed locally. The native
   fake-memory and hosting tests run on Windows CI.
