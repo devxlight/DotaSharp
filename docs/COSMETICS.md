@@ -32,6 +32,22 @@ Every experiment here is **proposed**. First observe stock behavior with owned, 
 
 - The S/C hero descriptors also expose `m_iEconSpecifyingPlayerID` +1BA0/+1C00 with PlayerID_t network RTTI 5B06B50/681D390. Compare this with the controlling player and original owner, especially on copies. Changing it could redirect an entire loadout and is outside the proposed test. S `m_hTogglableWearable` +1C5C is another candidate for the slot probe.
 
+### A second source of item state
+
+**Proven offline for the table and parsing paths.** S 1EBDA64 and C 197DBD4 reference `EconItems` (488EE38/51A2560). The registration records point at table cells S 6140B50/C 714CF10. This is a separate lead for every mechanism involving items, including those without a corresponding wearable.
+
+- At S 3F06F9 and C 59A5A9 the dump registrations supply 27CCD60 and 37FF890 respectively. The names are `sv_dota_dump_econ_item_stringtable` (4AC5ED8) and `cl_dota_dump_econ_item_stringtable` (59148C8). S 27CCD96 calls +18, 27CCDEF calls +40 with an index and false, 27CCDFF–27CCE0A gets +50 and loads a size and pointer from +0/+8 of the result. C 37FF91F–37FF93A agrees on the indexed reads. This matches `INetworkStringTable` in SDK 8dcbf239 `public/networkstringtabledefs.h`, slots 3 GetNumStrings, 8 GetString and 10 GetStringUserData, and the x64 StringUserData_t layout.
+- S 27CCDD0/C 37FF900 reference vtables 37AB0B0/42AE858 with CSOEconItem RTTI. Both dumps include parse-error, ID, definition, hero, style and attribute formatting (S 4AC6080–4AC60E8, C 5914970–59149D8). The client record also stores 37D0EB0 at 197DC38. That routine iterates a table via +18/+50/+40 and calls the parser at 37D0FD6. S 27CBCEF through 27CBD22 uses the same server table cell and a call consistent with slot 7 AddString. No server writer is proposed.
+- S 37B4704/C 42C3294 embedded descriptors agree with `game/shared/base_gcmessages.proto` on id 1, def_index 4, repeated attribute 12, style 15 and repeated equipped_state 18. Optional data can be absent. A definition, a table row, a hero slot and an inventory item have different identities.
+
+**Unknown** which selections populate the table, whether they refresh during play, which recipients see them and which source wins. First compare baseline and a single legitimate stock selection across two fresh sessions. If exposed in that mode, use the built-in server and local client dump commands above and `dota_dump_server_asset_modifiers` / `dota_dump_client_asset_modifiers` (S 48AD600/C 51B3530). Check availability and help before use. They have not been run here. Redact account/item IDs and avoid collecting unrelated inventory. Compare only the relevant definition, style, attribute changes and visible modifiers with the wearable observations. Expect matching deltas if that path participates. A missing row or unavailable command is inconclusive. Never edit the table or synthesize inventory records.
+
+### Other useful cross-checks
+
+S 7EF091–7EF0BC registers the wearable vector at +8E0 with size 0x18. This is insufficient to index live storage. S/C nested network marker RTTI for m_AttributeManager, m_Item and m_AttributeList appears at 5B076A0/686A910, 5B07388/686A5D8 and 5B07DD0/686B0E0. C BaseNPC has `m_bNewUpdateAssetModifiersNetworked` +147D and `m_nAssetModifiersLastUpdatedTick` +1480. A refresh may therefore have several inputs.
+
+For nonhero creatures S CDOTA_BaseNPC_Creature 59E3610 exposes `m_nEconItemGroup` +1AC4 and `m_vecAttachWearableItemDefs` +1B80. S 48B7568 and 4E4F7B8 name AttachWearables and SetEconItemGroup. **Unknown** beyond those leads. Observe a stock creature with declared attachments across spawn and one supported group transition. Expect a change of visible parts, potentially with the same child handles. Precache all group members. Do not assume a group number selects arbitrary items or that hero and creature layouts match.
+
 ### Mechanisms and smallest tests
 
 Counts here use the [catalog](#catalog-evidence). Modifier counts count distinct definitions with the specified type among direct `visuals/asset_modifier*` children, including repeated and numbered keys. Families overlap. The following applies also to the corresponding `_persona_1` slots.
