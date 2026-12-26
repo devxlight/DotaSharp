@@ -105,6 +105,51 @@ until it is supported.
   outside the proposed test. S `m_hTogglableWearable` +1C5C is another candidate for the
   slot probe.
 
+### Wearable reader on 7052
+
+ABI 9 implements the [one-hero probe](PLUGINS.md#hero-wearables).
+The following RVAs are offline evidence. S denotes server.dll and SS
+denotes schemasystem.dll. The reader obtains gameplay offsets from live
+fields each time. It requires the existing 7052 build and schema checks.
+
+- Use the [instance binding checks](ENTITIES.md#instance-binding-on-7052)
+  for both hero and wearable. S 4E75218 for CDOTAWearableItem has primary
+  locator 5270D30, CBaseEntity base descriptor 4FB2828 and slot 48 thunk
+  2EA2730 referencing 59E9900. Check primary base adjustments are zero.
+  CEconEntity has a second, fieldless IHasAttributes base at +8D8. Check
+  its identity, extent and separation from the primary base.
+- S 79FA92–79FB44 builds CEconWearable, CHandle (size and alignment 4)
+  and CNetworkUtlVectorBase (size 0x18, alignment 8, stride 4, fixed count
+  zero, callback 7E3A80). S 79A535–79A583 builds the owner handle to
+  CBaseEntity. The callback table at 7E3B9C selects action 0 at 7E3AB1
+  for signed count +0 and action 1 at 7E3AC8 for data +8 and index times
+  four. Action 6 at 7E3B74 calls 8199A0, whose call at 8199C5 leads to
+  the capacity +0x10 comparison at 7FBE8C–7FBE99. Inspect instructions
+  only. No collection method is invoked.
+- SS 1064B, F655–F6CF and FA4E–FB13 establish declared, atomic template
+  and collection metadata. Check category pairs 5/5, 4/1 and 4/2, tables
+  533E0, 52D78 and 53350 and slot 3 targets 27E60, 8DD0 and 8DD0.
+  For a declared type, +20 holds its binding. For atomic types +2C/+2E
+  give size and alignment and +30 the element. Collection +38/+40/+48
+  give the callback, stride and fixed count. SS 51E18 formats template
+  names as `%s< %s >`. Validate names and element bindings independently.
+- S 2E6898C–2E689AC and 2E68924 bind the two embedded classes.
+  S 2EA78E5–2EA794F binds the definition and override wrappers.
+  S 59EB7F0 and 59EB760 each have one `m_Value` at zero. Require live
+  uint32 (ID 8) and uint8 (ID 4) respectively. For embedded descriptors
+  whose alignment byte is FF, check actual member alignment, class size
+  and containment. Each supported field must fill the span to the next
+  field or the end of its declaring class, as in the 7052 descriptors.
+
+Require 0 ≤ count ≤ capacity, count ≤ 64 and capacity ≤ 1024. The last
+two bounds are diagnostic budgets. Refuse truncation, duplicate or stale
+handles, owner serial mismatches, unreadable storage and unstable samples.
+Recheck the vector and hero before returning any rows. No inventory or
+account identifiers are needed. A live test must establish the actual
+type registrations, presence of server wearables, owner relationship and
+meaning of the raw override byte. An empty vector can coexist with
+client-side cosmetics. Comparing EconItems is a separate step.
+
 ### A second source of item state
 
 **Proven offline for the table and parsing paths.** S 1EBDA64 and C 197DBD4 reference
@@ -513,14 +558,13 @@ tool has several uses.
 
 ### Existing foundation and missing services
 
-ABI 8 exposes console commands, map lifecycle, game time and timers, GameStateChanged,
+ABI 9 exposes console commands, map lifecycle, game time and timers, GameStateChanged,
 EntityKilled and PlayerUsedAbility. [IEntities](../src/managed/DotaSharp.API/Entities.cs)
 can page through 64 indices at a time, filter by designer name, capture a scoped EntityRef,
-recheck it and read health. The managed snapshot is only index and designer name. The
-five-minute lifetime in [entities.h](../src/native/entities.h) still applies. Current
-schema diagnostics and the built-in scalar reader cannot traverse the item path above. See
+recheck it and read health. An entity snapshot contains index and designer name. A separate
+wearable query reads the specific path above. The five-minute reference lifetime in
+[entities.h](../src/native/entities.h) still applies. See
 [entity design](ENTITIES.md) for generational invalidation and the proposed write limits.
-No cosmetics feature was added by this study.
 
 Missing generic capability | Framework responsibility | Plugin responsibility
 ---|---|---
@@ -554,9 +598,9 @@ available.
 
 ### Recommended sequence
 
-1. **Read only.** Extend milestone 10 with checked handle vectors and inline item-view
-   reads. Start with one manually identified hero, one known weapon and an owner
-   cross-check. Record omissions and correlate legitimate loadout changes with the table.
+1. **Read only.** Test the ABI 9 checked handle vector and inline item-view
+   reads on one manually identified hero with a known weapon and an owner
+   cross-check. Record omissions. Later correlate legitimate loadout changes with the table.
    Stop if S has neither an applicable view nor a supported operation. Establish milestone
    11 identity before automatic targeting.
 2. **Prove one reversible operation.** Finish milestone 10 slice 4 on a supported simple

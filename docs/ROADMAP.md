@@ -168,8 +168,9 @@ the shared address resolver. The milestone numbers below remain stable.
     Slot reuse must never transfer identity or state to another player.
 
 **Milestone 11a. Cosmetics for players and game objects.**
-[Build 7052 offline research](COSMETICS.md) complete. Implementation
-and live verification pending. Target an optional server plugin on
+[Build 7052 offline research](COSMETICS.md) complete. ABI 9 implements
+the first read-only wearable probe. [Live verification](PLUGINS.md#hero-wearables)
+is pending in both modes. Target an optional server plugin on
 local LAN listen and dedicated servers. The framework supplies generic
 typed reads, ownership, lifecycle, resources, supported replicated
 operations and recipient filtering. The plugin handles item selection,
@@ -183,8 +184,8 @@ versus scenes, cursor and loading screens, plus emoticons. Preserve the
 distinction between per-player, team, shared and client-only behavior.
 Keep unsupported choices explicit.
 
-First extend milestone 10 reads to compare one hero's wearable handles,
-owner, item definitions and styles with the EconItems table. Require
+Check a manually selected hero's wearable handles, owners, definitions
+and raw style overrides. Compare with EconItems in a later slice. Require
 milestone 11 identity for targeting and independently verified writes
 and precache before a reversible local weapon test. Check a stock client
 on each host type. Re-equip, attachment creation, client caches and

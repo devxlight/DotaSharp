@@ -92,6 +92,7 @@ Result Pending(const char *error = "")
     result.eventError = error;
     result.entityError = error;
     result.schemaError = error;
+    result.wearableError = error;
     result.mapNameError = error;
     for (auto name : numbers) result.entries.try_emplace(name);
     for (auto name : signatures) result.entries.try_emplace(name);
@@ -117,7 +118,7 @@ bool Identifier(const std::string &name)
            name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == std::string::npos;
 }
 
-enum class Group { Timers, Events, Map, Entities, Schema };
+enum class Group { Timers, Events, Map, Entities, Schema, Wearables };
 
 // Only the selected profile contributes entries. A duplicate key never overrides.
 std::string Select(std::string_view text, const Module &engine, const Module &server,
@@ -133,7 +134,8 @@ std::string Select(std::string_view text, const Module &engine, const Module &se
         Words w;
         for (std::string token; row >> token;) w.push_back(token);
         if (w.empty()) continue;
-        const auto owner = w[0].starts_with("schema_") ? Group::Schema :
+        const auto owner = w[0].starts_with("wearable_") ? Group::Wearables :
+                           w[0].starts_with("schema_") ? Group::Schema :
                            w[0].starts_with("entity_") ? Group::Entities :
                            w[0].starts_with("event_") ? Group::Events :
                            w[0].starts_with("map_") ? Group::Map : Group::Timers;
@@ -166,6 +168,13 @@ std::string Select(std::string_view text, const Module &engine, const Module &se
         {
             if (w[0] != "map_name" || !records.emplace("map_name", std::move(w)).second)
                 return "duplicate or unknown map record";
+            continue;
+        }
+        if (group == Group::Wearables)
+        {
+            auto key = w.front();
+            if (records.size() >= 2 || !records.emplace(key, std::move(w)).second)
+                return "duplicate or extra wearable record";
             continue;
         }
         if (group == Group::Schema)
@@ -335,6 +344,24 @@ bool TableType(const Module &m, Address table, const char *name, const Reader &r
            read(locator, col, sizeof(col)) && col[0] == 1 && !col[1] && !col[2] &&
            col[5] == locator - m.base && m.data.Contains(col[3], 16 + length) &&
            read(m.base + col[3] + 16, type, length) && !std::strcmp(type, name);
+}
+
+std::string ResolveWearables(std::string_view text, const Module &engine, const Module &server, Result &out)
+{
+    Records records;
+    auto error = Select(text, engine, server, records, out, Group::Wearables);
+    if (!error.empty()) return error;
+    Wearables w;
+    const auto &types = records["wearable_types"];
+    const auto &vector = records["wearable_vector"];
+    if (types.size() != 6 || vector.size() != 3 ||
+        !Hex(types[1], w.declared) || !Hex(types[2], w.handle) || !Hex(types[3], w.collection) ||
+        !Hex(types[4], w.declaredSize) || !Hex(types[5], w.atomicSize) ||
+        !Hex(vector[1], w.manipulator) || !Hex(vector[2], w.grow) ||
+        !server.code.Contains(w.manipulator, 0x138) || !server.code.Contains(w.grow, 0x80))
+        return "missing or invalid wearable records";
+    out.wearables = w;
+    return {};
 }
 
 std::string ResolveSchema(std::string_view text, const Module &engine, const Module &server, Result &out)
@@ -569,6 +596,7 @@ Result Resolve(std::string_view text, const Module &engine, const Module &server
     Records records;
     Code engineCode{engine}, serverCode{server};
     out.schemaError = ResolveSchema(text, engine, server, out);
+    out.wearableError = ResolveWearables(text, engine, server, out);
     out.entityError = ResolveEntities(text, engine, serverCode, read, out);
     out.mapNameError = ResolveMapName(text, engineCode, server, read, out);
     out.eventError = ResolveEvents(text, engine, serverCode, read, out);

@@ -3,6 +3,7 @@
 #include "gamedata.h"
 #include "entities.h"
 #include "schema_tests.h"
+#include "wearable_tests.h"
 #include <fstream>
 #include <sstream>
 #include <cassert>
@@ -422,6 +423,18 @@ event_signature server.dll 48 8D 0D ?? ?? ?? ?? 49 8B 04 38 45 8B 44 38 08 48 85
         "schema_methods 0x110 0x120 0x130 0x140 0x150 0x160 0x170\n"
         "schema_binding 0x340 0x380 0x30 0x140 0x680\n";
     assert(resolve(all + group + schemaRecords).schemaError.empty());
+    const std::string wearables =
+        "wearable_types 0x800 0x900 0xa00 0x180 0x190\n"
+        "wearable_vector 0x100 0x180\n";
+    assert(resolve(all + group + schemaRecords + wearables).wearableError.empty());
+    for (auto bad : {std::string{}, wearables + wearables, std::string("wearable_types bad\n"),
+                     wearables.substr(0, wearables.find("wearable_vector")) + "wearable_vector 0x200 0x180\n"})
+    {
+        auto result = resolve(all + group + schemaRecords + bad);
+        assert(!result.wearableError.empty() && !result.wearables.manipulator);
+        assert(result.schemaError.empty() && result.entities.consumer && result.events.Valid(read) &&
+               result.timers.target && result.mapNameOffset);
+    }
     for (auto bad : {std::string{}, schemaRecords + schemaRecords, std::string("schema_module bad\n"),
                      schemaRecords.substr(0, schemaRecords.find("schema_binding"))})
     {
@@ -604,6 +617,7 @@ void TestImage()
 int main()
 {
     TestSchema();
+    TestWearables();
     TestImage();
     TestResolver();
     TestMapName();

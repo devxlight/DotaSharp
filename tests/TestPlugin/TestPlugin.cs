@@ -130,6 +130,30 @@ public sealed class TestPlugin : IPlugin
     private static void RegisterEntityCommands(IPluginConsole console, ILogger log, IEntities entities)
     {
         EntityRef held = null;
+        console.AddCommand("ds_wearables", "Inspect one hero's server wearable handles.", command =>
+        {
+            if (command.ArgCount != 2 || !int.TryParse(command.GetArg(1), out int index) ||
+                index is < 0 or >= 32767)
+            {
+                log.Info("Usage: ds_wearables <heroIndex>");
+                return;
+            }
+            if (!entities.TryCapture(index, out var hero))
+            {
+                log.Info($"wearables unavailable index={index} reason=entity unavailable");
+                return;
+            }
+            if (!entities.TryGetWearables(hero, out var items, out var reason))
+            {
+                log.Info($"wearables unavailable index={index} reason={reason}");
+                return;
+            }
+            log.Info($"wearables index={index} count={items.Count}");
+            foreach (var item in items)
+                log.Info($"wearable handle=0x{item.Handle:X8} class={item.DesignerClassName} " +
+                         $"owner=0x{item.OwnerHandle:X8} match=1 def={item.ItemDefinitionIndex} " +
+                         $"style={item.OverrideStyle}");
+        });
         console.AddCommand("ds_entity_health", "Read health from the held entity.", _ =>
         {
             if (held == null) log.Info("no held reference");

@@ -28,9 +28,11 @@ internal static unsafe partial class Program
             TestPlugins();
             return;
         }
-        Check(sizeof(Api) == 56 && sizeof(EntityToken) == 40 && sizeof(EntityRow) == 296 && Init(null) == 1);
+        Check(sizeof(Api) == 64 && sizeof(EntityToken) == 40 && sizeof(EntityRow) == 296 &&
+              sizeof(WearableRow) == 272 && Init(null) == 1);
         byte* version = stackalloc byte[2] { 118, 51 };
-        Api api = new() { Version = 1, Size = 56, Log = &Log, Console = Bridge, QueryEntities = EntityBridge,
+        Api api = new() { Version = 1, Size = 64, Log = &Log, Console = Bridge, QueryEntities = EntityBridge,
+                          ReadWearables = WearableBridge,
                           ReadHealth = HealthBridge, MainThreadId = Framework.GetCurrentThreadId(),
                           FrameworkVersion = version, VersionLength = 2 };
         Check(Init(&api) == 1);
@@ -49,12 +51,19 @@ internal static unsafe partial class Program
         Check(Init(&api) == 1);
         api.Size = 56;
         Check(Init(&api) == 1);
-        api.Version = 9;
-        Check(Init(&api) == 1);
         api.Version = 8;
-        api.Size = 55;
         Check(Init(&api) == 1);
-        api.Size = 56;
+        api.Size = 64;
+        Check(Init(&api) == 1);
+        api.Version = 10;
+        Check(Init(&api) == 1);
+        api.Version = 9;
+        api.Size = 63;
+        Check(Init(&api) == 1);
+        api.Size = 64;
+        api.ReadWearables = 0;
+        Check(Init(&api) == 1);
+        api.ReadWearables = WearableBridge;
         api.ReadHealth = 0;
         Check(Init(&api) == 1);
         api.ReadHealth = HealthBridge;
@@ -74,7 +83,7 @@ internal static unsafe partial class Program
         DotaSharp.API.EntityRef previous = null;
         for (int i = 0; i < 5; i++)
         {
-            api.Size = (uint)(56 + i);
+            api.Size = (uint)(64 + i);
             Check(Init(&api) == 0 && Init(&api) == 3);
             var services = Bootstrap.Services;
             Check(services.Version == "v3" && services.IsMainThread);

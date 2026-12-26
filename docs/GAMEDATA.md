@@ -1,6 +1,6 @@
 # Dota game data v1
 
-Timers, events, late-load map names, entities and schema share build selection.
+Timers, events, late-load map names, entities, schema and wearables share build selection.
 Each validates its own records.
 
 ## Format
@@ -99,6 +99,25 @@ Gameplay field offsets come from the bound schema. The compiled reader
 restricts metadata layouts, instruction forms and type IDs to the
 [reviewed binary contracts](ENTITIES.md#instance-binding-on-7052).
 Review all three records and repeat the two local checklists when porting.
+
+## Read-only hero wearables
+
+The optional `wearable_*` records form an independent group. Both are
+required by `ds_wearables` in addition to working entities and schema.
+
+- `wearable_types DECLARED HANDLE COLLECTION DECLARED_SIZE ATOMIC_SIZE`
+  gives three schemasystem.dll vtable RVAs and two slot 3 target RVAs.
+  The handle and collection tables must share the atomic size method.
+- `wearable_vector MANIPULATOR GROW` gives two server.dll code RVAs.
+  Verify the live collection callback, count and element access, the
+  dispatch table and the call path to the capacity check by reading code.
+  Never invoke a vector operation.
+
+The reader checks the [7052 type and layout evidence](COSMETICS.md#wearable-reader-on-7052)
+on demand. All gameplay offsets come from the live schema. A missing,
+duplicate, mismatched or unreadable wearable record or target makes the
+probe unavailable with a reason. Health, entity queries, events, map
+name and timers remain independent. Recheck both modules after an update.
 
 ## Safety and diagnostics
 

@@ -21,7 +21,14 @@ internal unsafe struct EntityRow
     internal fixed byte Name[256];
 }
 
-internal sealed unsafe class PluginEntities(Framework owner, nint address, nint readHealth) : IEntities
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct WearableRow
+{
+    internal uint Handle, Owner, Definition, Style;
+    internal fixed byte Name[256];
+}
+
+internal sealed unsafe class PluginEntities(Framework owner, nint address, nint readHealth, nint readWearables) : IEntities
 {
     private const int Mask = 0x7fff, Batch = 64;
     private readonly object scope = new();
@@ -85,6 +92,45 @@ internal sealed unsafe class PluginEntities(Framework owner, nint address, nint 
         if (status < 0) held.Retired = true;
         if (status != 1) return false;
         health = value;
+        return true;
+    }
+
+    public bool TryGetWearables(EntityRef hero, out IReadOnlyList<WearableSnapshot> items, out string error)
+    {
+        items = Array.Empty<WearableSnapshot>();
+        error = "inactive, foreign or stale hero reference";
+        if (hero is not Held held || !TryRead(held, out _)) return false;
+        var call = (delegate* unmanaged<EntityToken*, WearableRow*, int, byte*, int, int>)readWearables;
+        var token = held.Token;
+        const int reasonBytes = 128;
+        byte* reason = stackalloc byte[reasonBytes];
+        var message = new Span<byte>(reason, reasonBytes);
+        message.Clear();
+        WearableRow* rows = stackalloc WearableRow[Batch];
+        int count = call(&token, rows, Batch, reason, reasonBytes);
+        error = "invalid wearable response";
+        if (count < 0)
+        {
+            int length = message.IndexOf((byte)0);
+            if (length > 0) error = Encoding.UTF8.GetString(message[..length]);
+            return false;
+        }
+        if (count > Batch) return false;
+        var snapshots = new List<WearableSnapshot>(count);
+        var seen = new HashSet<uint>();
+        for (int i = 0; i < count; ++i)
+        {
+            var row = rows + i;
+            var text = new ReadOnlySpan<byte>(row->Name, 256);
+            int length = text.IndexOf((byte)0);
+            if (length <= 0 || row->Owner != held.Token.Handle || row->Style > byte.MaxValue ||
+                row->Handle >= uint.MaxValue - 1 || (row->Handle & Mask) == Mask ||
+                !seen.Add(row->Handle)) return false;
+            snapshots.Add(new(row->Handle, Encoding.UTF8.GetString(text[..length]), row->Owner,
+                              row->Definition, (byte)row->Style));
+        }
+        items = snapshots.AsReadOnly();
+        error = null;
         return true;
     }
 

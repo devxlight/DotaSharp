@@ -119,7 +119,7 @@ may retain values and help. Use the same type on reload.
 
 ## Server lifecycle and timers
 
-Use matching ABI 8 builds. Access `framework.Server` on the game thread.
+Use matching ABI 9 builds. Access `framework.Server` on the game thread.
 
 ```csharp
 var server = framework.Server;
@@ -161,7 +161,7 @@ match exactly once in the named code section. The initial vtable target
 must be the inspected function. On reload, DotaSharp also accepts the exact
 KHook trampoline recorded for that vtable if KHook confirms the same original.
 If verification fails, startup logs one `Timers suspended.` message with
-the reason. ABI 8, commands and level callbacks remain available. Timers
+the reason. ABI 9, commands and level callbacks remain available. Timers
 and next-frame callbacks cannot advance. Record that line and the game
 build, then defer timer checks until the binary has been reviewed.
 
@@ -189,7 +189,7 @@ baseline. `last_result` is the last Observe return value in seconds
 
 Use HelloPlugin and TestPlugin only. Repeat on local listen and dedicated
 servers. See [the launch settings](HANDOFF.md#status). Check `ds_dotnet`
-for ABI 8 and look for the map start and advancing clock messages.
+for ABI 9 and look for the map start and advancing clock messages.
 
 1. Run `ds_test_timers`. Expect `Timers PASS next=1 once=1 repeat=3` after
    about 1.5 simulation seconds. A start without a result while simulation
@@ -253,7 +253,7 @@ with HelloPlugin and `map dota`, repeat this cycle at least three times.
    `ds_hello Light` produce no DotaSharp output while unloaded.
 2. Run `meta load addons/dotasharp/bin/win64/dotasharp`. Check for one
    HelloPlugin load and no console name collision.
-3. Run those commands again. Check for one response each, active ABI 8
+3. Run those commands again. Check for one response each, active ABI 9
    and a single HelloPlugin entry. Change `ds_greeting` to a different value,
    verify one change log and check the new greeting with `ds_hello Light`.
    Record whether the value survives the next cycle.
@@ -290,7 +290,7 @@ local game with `-insecure -console -dx11`, run `map dota` and wait for the map.
 
 ## Game events
 
-Use matching ABI 8 binaries. Subscribe on the main thread in Load.
+Use matching ABI 9 binaries. Subscribe on the main thread in Load.
 
 ```csharp
 IDisposable subscription = framework.Events.Subscribe<EntityKilled>(kill =>
@@ -354,14 +354,14 @@ a decimal index and samples the current occupant without changing counts.
 
 ## Milestone 10 slice 1 checks
 
-Use the framework, gamedata and TestPlugin from one ABI 8 build. Run
+Use the framework, gamedata and TestPlugin from one ABI 9 build. Run
 the following sequence twice, once from the local listen server console
 and once from the local dedicated server console. Capture the console
 directly. The local console.log omits DotaSharp messages.
 
 1. Run `map dota`. Once simulation advances, run `ds_version`, `ds_dotnet`,
    `ds_plugins list`, `ds_clock`, `ds_events` and `ds_entities`. Expect
-   ABI 8, TestPlugin loaded, map dota, all three registrations and
+   ABI 9, TestPlugin loaded, map dota, all three registrations and
    `[DotaSharp] entity resolver: resolved`. Record initial counts.
 2. Run `ds_entity -1` and `ds_entity 32767`. Both must report
    `reason=range`. Run `ds_entity invalid` and expect usage help.
@@ -440,13 +440,13 @@ on map change. Pages can differ as the game advances.
 
 ## Milestone 10 slice 2 checks
 
-Run this checklist twice with matching ABI 8 artifacts and TestPlugin.
+Run this checklist twice with matching ABI 9 artifacts and TestPlugin.
 Use the local listen console with `-insecure -console -dx11` and start
 `map dota`. For the local dedicated console use the
 [dedicated launch settings](HANDOFF.md#status) with hibernation disabled
 and bots active. Capture console output directly in each mode.
 
-1. Once simulation advances, check `ds_version`, `ds_dotnet` (ABI 8),
+1. Once simulation advances, check `ds_version`, `ds_dotnet` (ABI 9),
    `ds_plugins list` (TestPlugin) and `ds_entities` (resolved).
    Run `ds_entity_list`, then `ds_entity_list 64`. Expect increasing
    indices in 0–63 and 64–127 respectively, with `next=64` and `next=128`.
@@ -503,7 +503,7 @@ TestPlugin's `ds_entity_health` uses the last successful `ds_entity_hold`.
 
 ## Milestone 10 slice 3 checks
 
-Use matching ABI 8 artifacts on build 7052, HelloPlugin and TestPlugin.
+Use matching ABI 9 artifacts on build 7052, HelloPlugin and TestPlugin.
 Capture the console directly. Repeat steps 1–6 in each local mode.
 
 - On listen use `-insecure -console -dx11`, run `map dota` and select
@@ -513,7 +513,7 @@ Capture the console directly. Repeat steps 1–6 in each local mode.
   bots are needed. Observe a bot hero and a living lane creep.
 
 1. Once the match advances, run `ds_version`, `ds_dotnet`, `ds_clock`,
-   `ds_entities` and `ds_events`. Check ABI 8, map dota, resolved entity
+   `ds_entities` and `ds_events`. Check ABI 9, map dota, resolved entity
    group and three registrations. Run `sv_cheats 1` before `ent_find`.
 2. Run `ds_schema`, `ds_schema CDOTA_BaseNPC_Creep_Lane m_iHealth` and
    `ds_schema CDOTA_Unit_Hero_Axe m_iHealth`. Expect server.dll,
@@ -550,12 +550,86 @@ Capture the console directly. Repeat steps 1–6 in each local mode.
    participant names, `ds_events`, `ds_clock` and `ds_test_timers` as above.
    Restore the original profile, reload Meta and repeat steps 2–3.
 
+## Hero wearables
+
+On the main thread, capture the intended hero and pass its scoped
+`EntityRef` to `IEntities.TryGetWearables`. This ABI 9 diagnostic returns
+a read-only list of copies in server vector order. Handles include their
+serials and are observations only. Every returned owner matched the hero
+at the time of the read. A failed call gives an empty list and a reason.
+
+```csharp
+if (!framework.Entities.TryCapture(index, out var hero)) return;
+if (!framework.Entities.TryGetWearables(hero, out var items, out var reason))
+{
+    framework.Logger.Warning(reason);
+    return;
+}
+foreach (var item in items)
+    framework.Logger.Info($"{item.DesignerClassName} def={item.ItemDefinitionIndex} style={item.OverrideStyle}");
+```
+
+### Listen check with Axe
+
+Use the matching framework, gamedata and TestPlugin on local 7052 with
+`-insecure -console -dx11`. Start the map and select Axe.
+
+```text
+map dota
+```
+
+Once Axe has spawned, confirm the installed revision and
+`active (DotaSharp.Core, ABI 9)`.
+
+```text
+ds_version
+```
+
+```text
+ds_dotnet
+```
+
+Enable the local entity search and find the live hero.
+
+```text
+sv_cheats 1
+```
+
+```text
+ent_find npc_dota_hero_axe
+```
+
+Replace 1260 below with the reported decimal index. Check for
+`class=npc_dota_hero_axe` and note the entire hexadecimal handle.
+
+```text
+ds_entity 1260
+```
+
+```text
+ds_wearables 1260
+```
+
+Expect `wearables index=1260 count=N` and exactly N lines of the form
+`wearable handle=0xHHHHHHHH class=NAME owner=0xOOOOOOOO match=1 def=D style=S`.
+Each owner must equal the hero handle. Record the count, classes, definitions
+and raw style bytes. Repeat while the same Axe is alive. If a known weapon
+is equipped, check for its definition. A zero count is a valid empty server
+vector. It leaves weapon visibility and loadout coverage unresolved.
+Style 255 is a possible raw override. The effective displayed style is unknown.
+
+Try a live lane creep index in the same command. Expect
+`wearables unavailable index=... reason=not a verified hero`. Any failure
+must give a reason and no partial rows. Capture the reason verbatim.
+Confirm `ds_schema`, health and normal entity lookups still work.
+Repeat on local dedicated with a spawned bot hero using its actual index.
+
 ## Milestone 8 checks
 
 Use the matching framework and TestPlugins artifacts on a local listen
 server and a local dedicated server. Capture the build and console output.
 
-1. Check `ds_dotnet` for ABI 8 and `ds_events` after map start. Expect a
+1. Check `ds_dotnet` for ABI 9 and `ds_events` after map start. Expect a
    resolved manager and three registrations. Change game state, cast an
    ability and cause kills. Check the first three logs of each type against
    the actual actions and record nulls. Compare `ds_test_events` totals

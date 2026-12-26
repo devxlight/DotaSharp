@@ -1,8 +1,10 @@
 # Milestone 10 — entities and schema
 
 Slices 1 and 2 passed local listen and dedicated checks on ABI 6 and 7.
-Live slot reuse remains pending. Slice 3 is implemented on ABI 8 for
-7052 and awaits live verification. Slice 4 remains design only.
+Live slot reuse remains pending. Slice 3 on ABI 8 passed schema checks
+in both local modes on 7052. Independent dedicated health comparison
+remains pending. ABI 9 adds a [read-only wearable probe](COSMETICS.md#wearable-reader-on-7052).
+Slice 4 remains design only.
 The first slice answers one question during
 `entity_killed`. Which designer class, if any, currently occupies each
 reported index? Return a copied answer or an explicit absence. Keep the

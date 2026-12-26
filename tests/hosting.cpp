@@ -26,22 +26,25 @@ static const char *ConsoleCall(int op, const char *, const char *, const char *,
 
 static int Query(int, int, const entities::Token *, entities::Row *) noexcept { return -1; }
 static int Health(const entities::Token *, int *) noexcept { return 0; }
+static int Wearables(const entities::Token *, schema_reader::WearableRow *, int, char *, int) noexcept { return -1; }
 
 int main()
 {
     hosting::Start(Log, "test", ConsoleCall, Query);
     if (!strstr(hosting::Status(), "ABI mismatch") || registrations) return 15;
+    hosting::Start(Log, "test", ConsoleCall, Query, Health);
+    if (!strstr(hosting::Status(), "ABI mismatch") || registrations) return 16;
     char large[8192];
     memset(large, 'x', sizeof(large));
     large[sizeof(large) - 1] = 0;
     for (int i = 1; i <= 3; ++i)
     {
-        hosting::Start(Log, "test", ConsoleCall, Query, Health);
+        hosting::Start(Log, "test", ConsoleCall, Query, Health, Wearables);
         if (registrations != 2 || !dispatch) return 11;
         const char *args[]{"ds_hello", "Dota server"};
         dispatch(args[0], -1, 2, args);
         if (!strstr(last, "Hello, Dota server!")) return 12;
-        if (messages != i || !strstr(hosting::Status(), "ABI 8"))
+        if (messages != i || !strstr(hosting::Status(), "ABI 9"))
             return 1;
         if (hosting::GameNotification(1, 3, 0, 7, nullptr, "worldspawn", "npc_dota_hero_axe")) return 14;
         if (hosting::ServerEvent(hosting::Event::MapStart, 0, "dota") ||

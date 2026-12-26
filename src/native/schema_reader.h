@@ -71,6 +71,7 @@ inline bool Identifier(std::string_view text)
 
 class Runtime
 {
+    friend class WearableReader;
     const Schema &s;
     Module image;
     const Reader &read;
@@ -142,16 +143,17 @@ class Runtime
                name == ".?AVCBaseEntity@@";
     }
 
-    bool Type(Address at, Description &out) const
+    bool Type(Address at, Description &out, bool allowByte = false) const
     {
         Builtin b{};
         if (!Fetch(at, b) || b.table != image.base + s.builtinTable || b.scope != global ||
             b.category != 0 || b.atomic != 5 || b.id >= 14 ||
             at != global + 0x118 + b.id * 0x28 || !String(b.name, out.type)) return false;
         struct Supported { unsigned id; const char *name; unsigned width; };
-        constexpr Supported allowed[]{{7,"int32",4}, {8,"uint32",4}, {11,"float32",4}, {13,"bool",1}};
+        constexpr Supported allowed[]{{4,"uint8",1}, {7,"int32",4}, {8,"uint32",4}, {11,"float32",4}, {13,"bool",1}};
         for (auto t : allowed)
         {
+            if (t.id == 4 && !allowByte) continue;
             if (b.id != t.id || out.type != t.name || b.size != t.width) continue;
             int size{};
             unsigned char alignment{};

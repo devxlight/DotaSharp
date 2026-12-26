@@ -36,7 +36,7 @@ HelloPlugin adds `ds_hello "Dota server"`
 and a string convar, `ds_greeting`. See the [console API](docs/PLUGINS.md#console-api)
 for caller restrictions, cleanup and engine limitations.
 
-## Hosting and ABI 8
+## Hosting and ABI 9
 
 The plugin resolves files beside its own DLL. nethost locates the installed
 hostfxr, which selects a compatible runtime using the runtime configuration.
@@ -47,7 +47,7 @@ before replacing framework DLLs.** Plugin DLLs can be replaced live.
 
 ### Managed services
 
-Plugins reference only DotaSharp.API (net10.0). Use matching ABI 8 artifacts
+Plugins reference only DotaSharp.API (net10.0). Use matching ABI 9 artifacts
 for [server lifecycle and timers](docs/PLUGINS.md#server-lifecycle-and-timers)
 and [entity access](docs/PLUGINS.md#entity-references-and-enumeration).
 Core implements
@@ -66,8 +66,8 @@ Initialize borrows a table with the following fields in order.
 
 | Offset | Field | Requirement |
 | --- | --- | --- |
-| 0 | ABI version | Exactly 8 |
-| 4 | Byte size | At least 56, trailing fields ignored |
+| 0 | ABI version | Exactly 9 |
+| 4 | Byte size | At least 64, trailing fields ignored |
 | 8 | Log callback | Non-null void function taking a UTF-8 C string |
 | 16 | Framework version pointer | Non-null UTF-8 bytes copied during Initialize |
 | 24 | Version byte count | 1 through 128 |
@@ -75,6 +75,14 @@ Initialize borrows a table with the following fields in order.
 | 32 | Console function pointer | Required for console access |
 | 40 | Entity query function pointer | Required even when entity gamedata is unavailable |
 | 48 | Health read function pointer | Required even when schema gamedata is unavailable |
+| 56 | Wearable read function pointer | Required even when wearable gamedata is unavailable |
+
+`ReadWearables(token, rows, capacity, reason, bytes)` borrows a 40-byte
+hero token, storage for 64 rows and a 128-byte UTF-8 error buffer. Pass
+64 and 128 as signed int32 lengths. A row is four uint32 values (handle,
+owner handle, definition, raw override style) and a 256-byte terminated
+designer name. The signed result is the number of copies or -1 on failure.
+See the [read-only Axe check](docs/PLUGINS.md#hero-wearables).
 
 `ReadHealth(token, out)` borrows a pointer to a 40-byte identity token
 and storage for one signed int32. Only return code 1 publishes a value.

@@ -68,6 +68,12 @@ struct Schema
     std::uint32_t cell{}, baseEntity{}, bindingSlot{}, helper{}, baseRtti{};
 };
 
+struct Wearables
+{
+    std::uint32_t declared{}, handle{}, collection{}, declaredSize{}, atomicSize{};
+    std::uint32_t manipulator{}, grow{};
+};
+
 struct Result
 {
     std::map<std::string, Entry> entries;
@@ -81,6 +87,8 @@ struct Result
     std::string eventError = "unresolved";
     Schema schema;
     std::string schemaError = "unresolved";
+    Wearables wearables;
+    std::string wearableError = "unresolved";
 };
 
 std::string ReadMapName(Address globals, std::uint32_t offset, const Reader &read);

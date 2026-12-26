@@ -9,6 +9,11 @@ schema_methods 0xCF60 0xCF70 0x9560 0x11EC0 0xC080 0xBFA0 0x8D30
 # Server interface cell, CBaseEntity descriptor, dynamic binding slot, primary binding helper, RTTI base descriptor
 schema_binding 0x6426E60 0x5745840 0x30 0x35993A0 0x4FB2828
 
+# Independent wearable probe. Schema declared-class, atomic-T, collection tables and size methods
+wearable_types 0x533E0 0x52D78 0x53350 0x27E60 0x8DD0
+# Server collection manipulator and insert/grow routine (checked, never invoked)
+wearable_vector 0x7E3A80 0x7FBE70
+
 frame_slot 0x14
 frame_rva 0x23D0330
 # Configured value and position of the corroborating instruction operand

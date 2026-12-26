@@ -21,6 +21,7 @@
 #include "game_events.h"
 #include "entities.h"
 #include "schema_live.h"
+#include "wearables.h"
 #include <type_traits>
 #include "version_gen.h"
 #include "hosting.h"
@@ -63,6 +64,7 @@ class DotaSharp final : public ISmmPlugin, public IMetamodListener
     entities::World world;
     schema_reader::Cache healthCache;
     static int ReadHealth(const entities::Token *token, int *out) noexcept;
+    static int ReadWearables(const entities::Token *, schema_reader::WearableRow *, int, char *, int) noexcept;
     static int QueryEntities(int first, int count, const entities::Token *expected, entities::Row *out) noexcept;
     static int Deliver(int kind, int fields, int victim, int attacker, const char *ability);
     static bool ValidateEvent(IGameEvent *event);
@@ -335,6 +337,29 @@ int DotaSharp::ReadHealth(const entities::Token *token, int *out) noexcept
     catch (...) { return 0; }
 }
 
+int DotaSharp::ReadWearables(const entities::Token *token, schema_reader::WearableRow *out,
+                             int capacity, char *reason, int bytes) noexcept
+{
+    using schema_reader::WearableReader;
+    if (!token || !out || capacity != WearableReader::limit || !reason ||
+        bytes != WearableReader::errorBytes) return -1;
+    auto fail = [&](const char *why) { snprintf(reason, bytes, "%s", why); return -1; };
+    auto &plugin = g_DotaSharp;
+    if (GetCurrentThreadId() != plugin_console::mainThread || !plugin.active)
+        return fail("inactive or wrong thread");
+    try
+    {
+        if (!plugin.data.wearableError.empty()) return fail(plugin.data.wearableError.c_str());
+        int count = 0;
+        auto error = schema_reader::WithSchema(plugin.data, [&](const schema_reader::Runtime &runtime) {
+            return WearableReader(runtime, plugin.data.wearables).Read(
+                plugin.world, plugin.data.entities, *token, out, count, [] { return GetTickCount64(); });
+        });
+        return error ? fail(error) : count;
+    }
+    catch (...) { return fail("wearable read failed"); }
+}
+
 void DotaSharp::PrintSchema(const CCommand &args) const
 {
     if (args.ArgC() > 3) return LogLine("Usage: ds_schema [class] [field]");
@@ -540,7 +565,7 @@ bool DotaSharp::Load(PluginId id, ISmmAPI *ismm, char *error, size_t maxlen, boo
     stats.Reset();
     PrintVersion();
     world.BeginSession();
-    hosting::Start(LogLine, GetVersion(), plugin_console::Call, QueryEntities, ReadHealth);
+    hosting::Start(LogLine, GetVersion(), plugin_console::Call, QueryEntities, ReadHealth, ReadWearables);
     clock = {};
     inMap = ended = warned = verified = false;
     ismm->AddListener(this, this);

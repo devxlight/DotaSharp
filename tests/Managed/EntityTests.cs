@@ -15,6 +15,26 @@ internal static unsafe partial class Program
     private static nint HealthBridge => (nint)(delegate* unmanaged<EntityToken*, int*, int>)&ReadHealth;
     private static int healthValue = 427, healthCalls;
     private static bool schemaUnavailable;
+    private static nint WearableBridge =>
+        (nint)(delegate* unmanaged<EntityToken*, WearableRow*, int, byte*, int, int>)&ReadWearables;
+    private static int wearableCount = 1;
+    private static bool wrongOwner;
+
+    [UnmanagedCallersOnly]
+    private static int ReadWearables(EntityToken* token, WearableRow* rows, int capacity, byte* reason, int bytes)
+    {
+        if (capacity != 64 || bytes != 128 || !occupant.Equals(*token)) return -1;
+        if (schemaUnavailable)
+        {
+            "schema missing\0"u8.CopyTo(new Span<byte>(reason, bytes));
+            return -1;
+        }
+        rows[0] = new WearableRow { Handle = 0x8008, Owner = token->Handle + (wrongOwner ? 0x8000u : 0u),
+                                    Definition = 4133, Style = 255 };
+        "dota_item_wearable\0"u8.CopyTo(new Span<byte>(rows->Name, 256));
+        rows[1] = rows[0];
+        return wearableCount;
+    }
 
     [UnmanagedCallersOnly]
     private static int ReadHealth(EntityToken* token, int* value)
@@ -78,7 +98,23 @@ internal static unsafe partial class Program
         Check(entities.TryRead(held, out var copy) && copy == page.Items[1]);
         Check(entities.TryRead(held, out _) && checkedReads == checks + 2);
         Check(entities.TryGetHealth(held, out int hp) && hp == 427);
+        Check(entities.TryGetWearables(held, out var parts, out var error) && error == null &&
+              parts.Single() == new WearableSnapshot(0x8008, "dota_item_wearable", occupant.Handle, 4133, 255));
+        Check(!other.Entities.TryGetWearables(held, out _, out _));
+        Task.Run(() => Check(!entities.TryGetWearables(held, out _, out _))).GetAwaiter().GetResult();
+        foreach (int count in new[] { -1, 2, 65 })
+        {
+            wearableCount = count;
+            Check(!entities.TryGetWearables(held, out var bad, out _) && bad.Count == 0);
+        }
+        wearableCount = 0;
+        Check(entities.TryGetWearables(held, out var empty, out _) && empty.Count == 0);
+        wearableCount = 1;
+        wrongOwner = true;
+        Check(!entities.TryGetWearables(held, out _, out _));
+        wrongOwner = false;
         schemaUnavailable = true;
+        Check(!entities.TryGetWearables(held, out _, out error) && error == "schema missing");
         Check(!entities.TryGetHealth(held, out hp) && hp == 0 && entities.TryRead(held, out _));
         Check(entities.Enumerate().Items.Count == 2);
         schemaUnavailable = false;
@@ -87,6 +123,7 @@ internal static unsafe partial class Program
         healthValue = 427;
         var stale = Capture();
         occupant.Handle += 0x8000;
+        Check(!entities.TryGetWearables(stale, out _, out _));
         Check(!entities.TryGetHealth(stale, out _));
         occupant.Handle -= 0x8000;
         Check(!entities.TryGetHealth(stale, out _));
@@ -131,6 +168,12 @@ internal static unsafe partial class Program
         }
         Run("ds_entity_list", "npc_dota_creep_lane", "listed=1 next=64");
         Run("ds_entity_list", "32766", "listed=1 next=end");
+        Run("ds_wearables", "-1", "Usage: ds_wearables <heroIndex>");
+        Run("ds_wearables", "7", "wearables index=7 count=1");
+        Run("ds_wearables", "7", "class=dota_item_wearable owner=0x00008007 match=1 def=4133 style=255");
+        schemaUnavailable = true;
+        Run("ds_wearables", "7", "wearables unavailable index=7 reason=schema missing");
+        schemaUnavailable = false;
         Run("ds_entity_hold", "7", "held index=7");
         Run("ds_entity_health", "", "health=427");
         Run("ds_entity_check", "", "valid index=7");
