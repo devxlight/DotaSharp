@@ -26,12 +26,21 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
+- Installed `28d3b9c` (ABI 9) from [successful Windows CI run 51905509987](https://github.com/devxlight/DotaSharp/actions/runs/51905509987).
+  Dota was closed and steam.inf reported client and server 7052.
+  All 14 installed files matched the SHA-256 values from dotasharp-win64,
+  HelloPlugin and only TestPlugin from TestPlugins. ThrowingPlugin was
+  absent and gameinfo.gi was unchanged. Installed dota.gamedata SHA-256
+  `CC6E9EAC08EA6C4E7000EA33B5E42C8DBF19F0DBBE8F08DC9FD3E15052A85D00`.
+  The verified 14-file backup of the preceding ABI 8 installation is in
+  `D:\Projects\dotasharp-backups\197250c-before-28d3b9c`.
 - ABI 9 adds a read-only 7052 wearable probe for one hero. TestPlugin's
   `ds_wearables N` calls `IEntities.TryGetWearables`. Every copied owner
   must match the hero's full handle. Style is the raw override byte.
   See the [Axe check](PLUGINS.md#hero-wearables) and
   [binary evidence](COSMETICS.md#wearable-reader-on-7052).
-  Local managed and plugin tests passed. Live results in both modes,
+  Local managed and plugin tests passed. Windows CI passed native
+  fake-memory, isolation and hosting tests. Live results in both modes,
   server vector coverage and comparison with EconItems remain pending.
 - Milestone 11a now covers all cosmetic slots. [COSMETICS.md](COSMETICS.md)
   records the offline Windows 7052 research, checklist and proposed live
