@@ -26,9 +26,15 @@ Testing is limited to a local server.
 - Installed: .NET SDK and runtime 10
 
 ## Status
-- Milestone 10 slice 2 is implemented in source on ABI 7. The installed
-  framework remains `e343a27` on ABI 6. No installation or game launch
-  for this step. Both [local server checks](PLUGINS.md#milestone-10-slice-2-checks)
+- With Dota closed, installed `dotasharp-win64`, HelloPlugin and only
+  TestPlugin from TestPlugins for `25b8926` (ABI 7) from
+  [Windows CI run 51867764129](https://github.com/devxlight/DotaSharp/actions/runs/51867764129).
+  All 14 installed files matched their artifact SHA-256 hashes.
+  The installed `dota.gamedata` SHA-256 is
+  `BC4E1B2885523C2E7B86E18844F2212FDB865AA3658282A40AE743E52801C34F`.
+  ThrowingPlugin was absent. Dota was not launched.
+- Milestone 10 slice 2 is implemented on ABI 7. Both
+  [local server checks](PLUGINS.md#milestone-10-slice-2-checks)
   are pending. Use a matching framework and TestPlugin for the new
   `ds_entity_list`, `ds_entity_hold` and `ds_entity_check` commands.
   The managed API, ABI and plugin tests passed locally. The native
@@ -50,7 +56,7 @@ Testing is limited to a local server.
   [listen and dedicated checks](PLUGINS.md#milestone-10-slice-1-checks).
   No schema access, persistent references, enumeration or writes.
   The local managed ABI and plugin tests passed. Windows CI runs the
-  synthetic native tests. The installed files are ABI 6.
+  synthetic native tests.
 - The user reports slice 1 verified in both local modes on `e343a27`.
   Listen server hero kills showed `npc_dota_hero_windrunner` as attacker
   and `npc_dota_creep_lane` as victim. `ds_entity 1262` returned handle
