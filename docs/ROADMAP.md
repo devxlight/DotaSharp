@@ -117,9 +117,19 @@ the shared address resolver. The milestone numbers below remain stable.
     and timers PASS, with kills 0/0 before any kill and kill logs later.
     Live reuse of the same index by a new occupant remains pending and
     has offline test coverage.
-    Slice 3 implements runtime server schema diagnostics and the typed
-    `TryGetHealth` read on ABI 8 for build 7052. [Local listen and dedicated
-    checks](PLUGINS.md#milestone-10-slice-3-checks) are pending. Slice 4
+    For slice 3 on build 7052, `197250c` (ABI 8), the user reported
+    listen resolution of int32 health at 0x2D0 declared by CBaseEntity
+    for CBaseEntity, lane creep and Axe, and CDOTA_BaseNPC mana at 0xA88.
+    Missing class and field probes were unavailable. Axe health matched
+    the display and changed over time. Map change invalidated a hold,
+    TestPlugin reload cleared it, and schema, health and timers passed
+    after Meta reload. Dedicated resolved 0x2D0 and read Pudge at 692,
+    then 882 and 835 after Meta reload. A held lane creep read 300 and
+    became unavailable about two minutes later. TestPlugin reload
+    cleared the hold and timers passed. Independent dedicated comparison
+    remains pending because `script` is unknown there. CTakeDamageInfo,
+    m_CBodyComponent and schema failure isolation checks remain pending.
+    Slice 4
     remains a proposal for a supported write and replication check.
 11. **Player management.** Track connect, authentication, team, hero,
     disconnect and reconnect. Verify targeting, bot handling and messaging.

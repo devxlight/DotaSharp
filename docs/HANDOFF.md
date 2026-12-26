@@ -33,14 +33,31 @@ Testing is limited to a local server.
   `57CB3166692206E544BF7D9B680354E8E58439BBCA369A80AB77B91948630957`.
   ThrowingPlugin was absent. [Windows CI run 51875871691](https://github.com/devxlight/DotaSharp/actions/runs/51875871691)
 - Milestone 10 slice 3 is implemented on ABI 8 for build 7052 only.
-  [Live checks](PLUGINS.md#milestone-10-slice-3-checks)
-  are pending on both local server modes. Use matching ABI 8 artifacts.
+  The user reported these local results for `197250c`.
+  - Listen resolved `m_iHealth` at 0x2D0 as int32 declared by CBaseEntity
+    for CBaseEntity, lane creep and Axe, and `CDOTA_BaseNPC.m_flMana`
+    at 0xA88. A missing class and field each reported unavailable.
+    Axe health matched the on-screen value and changed over time.
+    A hold became unavailable after map change. TestPlugin reload left
+    no hold. Schema, health and timers passed after Meta reload.
+  - Dedicated resolved health at 0x2D0. Pudge read 692, then 882 and
+    835 after Meta reload. A held lane creep read 300 and became
+    unavailable about two minutes later. TestPlugin reload left no
+    hold, and timers passed.
+  - Independent dedicated health comparison remains pending because
+    `script` is unknown there. The CTakeDamageInfo and m_CBodyComponent
+    negative cases and schema failure isolation remain pending.
   `ds_schema` probes the server scope and resolves a builtin field.
   `ds_entity_health` uses TestPlugin's held reference. The reader requires
   matching RTTI, a recognized slot 48 binding and a runtime signed int32
   field declared on CBaseEntity. See [the 7052 evidence](ENTITIES.md#instance-binding-on-7052).
   Local managed and plugin tests passed. Windows CI covers fake memory
   and native hosting. No entity writes.
+- Prepared `D:\Projects\gamedata-tests\197250c\original.gamedata` as
+  an exact copy of the ABI 8 gamedata with the artifact hash above.
+  `no-schema.gamedata` in the same folder removes only the
+  `schema_module` record. Its SHA-256 is
+  `2E294BD92CCF67B1E7824A925F9F5E0D3FCDDFD4C34ED46924A91FA1D8423701`.
 - With Dota closed, installed `dotasharp-win64`, HelloPlugin and only
   TestPlugin from TestPlugins for `25b8926` (ABI 7) from
   [Windows CI run 51867764129](https://github.com/devxlight/DotaSharp/actions/runs/51867764129).

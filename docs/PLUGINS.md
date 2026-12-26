@@ -530,11 +530,10 @@ Capture the console directly. Repeat steps 1–6 in each local mode.
    health at full health and after a nonlethal hit. On listen, select
    the unit, use `ent_text N` for the server overlay and last-hit a
    different creep to check removal. Clear with `ent_text_clear`.
-   On dedicated, sample around bot combat. If server Lua console access
-   is available, use `script print(EntIndexToHScript(N):GetHealth())`
-   immediately before and after each sample. Compare stable readings.
-   Overlay and Lua command availability need live confirmation. Record
-   independent agreement as pending when neither source is available.
+   On dedicated, sample around bot combat. The local dedicated console
+   reports `script` as unknown on build 7052. Leave independent health
+   comparison pending until a separate working server-side source is
+   available.
 4. Hold a creep until removal. Expect `ds_entity_health` to print
    `health unavailable` and `ds_entity_check` to report invalid. Hold
    a living hero and run `map dota`. After map start expect unavailable
