@@ -6,8 +6,282 @@ recipient scope and persistence require live observations.
 
 ## Progress checklist
 
-- [ ] Installed module identities and VPK-derived catalog
+- [x] Installed module identities and VPK-derived catalog
 - [ ] Hero slots, wearable entities, styles, gems, personas and effects
 - [ ] Couriers, wards, buildings, neutral objectives and lane units
 - [ ] Terrain, weather, audio, HUD and other player presentation slots
 - [ ] Shared framework capabilities, plugin policy and implementation order
+
+## Catalog evidence
+
+**Proven offline** means a particular file, relationship in the data or instruction was observed. It never certifies a working cosmetic switch. **Plausible but untested** means there is a specific server candidate. **Blocked server-side** means the proposed server-only interface lacks a required client or account operation. It is scoped to the paths examined. **Unknown** means there is insufficient evidence to locate the controlling path.
+
+### Build and reproducibility
+
+Installed Windows x64 `game/dota/steam.inf` reports ClientVersion and ServerVersion 7052, SourceRevision 11365878. All four PE machine types are 0x8664. Below and throughout, S and C mean `game/dota/bin/win64/server.dll` and `client.dll`, E and SS mean `game/bin/win64/engine2.dll` and `schemasystem.dll`. RVAs are hexadecimal relative to the named image. These are inspection coordinates, never a portable ABI.
+
+PE | TimeDateStamp | SizeOfImage | SHA-256
+---|---|---|---
+S | 6B2C2738 | 6CFC000 | `a56f3756d6d40df8d4a46b805efe6180d3c718fb3b794022e709eeae6a55339c`
+C | 6B2C2739 | 7C9E000 | `7a52902d98fa9e688e7969288a4b465d10262ac49874aac4c06bf97643cf52f9`
+E | 6B25CA1E | 972000 | `8f000c815a5a1e2bc36bfdc23dd3a86b32df616c79524fb68f7364d23d0f5a78`
+SS | 6B1050DB | 74000 | `29e48f57db6e99d5826bcfdd810ec859dea604a575d36a184d8cb33cc260bf02`
+
+S and E match `build`, SS matches `schema_module` in [dota.gamedata](../gamedata/dota.gamedata). No C profile to compare. Recheck after any update.
+
+1. Walk the v2 directory tree in `game/dota/pak01_dir.vpk` (401,175 paths). Combine preload and archive bytes and check each read against the directory CRC32. `scripts/items/items_game.txt` (archive 244, 52,679,931 bytes) has SHA-256 `042bfb227e98e7aa97b9ba4e8211872e707eb3e4f14c17a1914c15ab12b5a54a`. All item IDs below index its `items_game/items`. Keep duplicate KV keys, especially visual modifiers.
+2. Count each numeric definition once, including defaults, expired and hidden entries. Use explicit `item_slot`, else its named prefab's slot (51 prefabs). Fold case for one `Legs`. A separate line-based scan of top-level item blocks agreed by ID on all 26,809 slots including absences. These are data counts. Eligibility, active event, styles, bundles, availability, ownership and engine fallback rules can all change what can actually be selected.
+3. Group by `player_loadout_slots` (0–31, 2,815 definitions), then the remaining named slots (11,787), literal `none` (12,065) and absent (142). Of the last two groups, `none` includes tools, bundles, leagues, chests, stickers, cards, showcases, courier parts and more. Missing slots are 56 socket gems and 86 dynamic recipes. Separate dictionaries such as `items_autographs` are outside the definition count.
+4. Follow all 130 `#base` lines in `scripts/npc/npc_heroes.txt` (archive 701) into `scripts/npc/heroes/`. Read `DOTAHeroes/<hero>/ItemSlots`, excluding base and target_dummy which have no rows. Both the parsed rows and a separate count of SlotName lines give 1,553 across 128 enabled heroes, 62 distinct declared names. Check SlotIndex explicitly. Lich repeats three effect names at different indices. Seven item names for slots have no declared row (`weapon2`, `offhand_weapon2`, persona ability effects 5–9).
+
+### Edge cases to preserve
+
+- `player_loadout` alone misses courier 12148 and includes 12 `none` entries (two leagues, three chests, seven tools). Default Cursor Pack 202, Default Roshan 801, versus screen 13801 and leagues 17422/17427 explicitly say `weapon`. Loading screen 27299 says `head`. Thus prefab totals for cursor/roshan/versus/loading are 22/5/11/2,173 respectively. Even a socket gem, 3038, appears in a named slot.
+- The second table includes 22 shared `all` definitions, 14 without hero keys, and 25 ambient definitions targeting nonheroes (e.g. wards 7555/7556 and towers 14293/14294). Ignore nested nonhero keys such as the two asset modifiers in 9634 when joining. 8316 and 8366 each list multiple heroes.
+- 22 explicit hero links have no matching declared slot. Keep them out of automatic selection pending live evidence. They are Keeper of the Light 256, Troll Warlord 374/379/380, Luna 453, Gyrocopter 5971 and Tiny 493–496, 6866–6869, 6886, 6998–7000, 7266–7268 and 7274.
+
+### Player slots
+
+Player slot | Name | Definitions | Example ID and internal name
+---:|---|---:|---
+0 | `announcer` | 31 | 10008 Announcer: Dr. Kleiner
+1 | `mega_kills` | 30 | 10014 Mega-Kills: Juggernaut
+2 | `courier` | 219 | 10003 Drodo the Druffin
+3 | `music` | 25 | 10850 The International 2014 Music Pack
+4 | `ward` | 86 | 10002 Toxic Gaze
+5 | `hud_skin` | 96 | 10137 Cruel Diretide
+6 | `loading_screen` | 2172 | 10023 Infinite Waves Loading Screen
+7 | `weather` | 10 | 10704 Weather Snow
+8 | `heroic_statue` | 17 | 10965 Heroic Effigy of Frost
+9 | `multikill_banner` | 2 | 10731 Battle Glory Kill Banner
+10 | `cursor_pack` | 21 | 10540 Unbroken Stallion Cursor Pack
+11 | `teleport_effect` | 6 | 10954 Fantasy S2 Gold Teleport
+12 | `blink_effect` | 1 | 11190 PC Bang Compendium 2015 Blink
+13 | `emblem` | 11 | 638 Sunken Emblem
+14 | `terrain` | 13 | 11171 Seasonal Terrain - Spring
+15 | `radiant_creeps` | 7 | 12188 Cavernite Radiant Creeps
+16 | `dire_creeps` | 7 | 12187 Cavernite Dire Creeps
+17 | `radiant_towers` | 7 | 12936 Guardians of the Lost Path Radiant Towers
+18 | `dire_towers` | 7 | 12937 Guardians of the Lost Path Dire Towers
+19 | `versus_screen` | 10 | 12535 Winter Versus Screen
+20 | `streak_effect` | 5 | 13810 Ice Kill Streak Effect
+21 | `kill_effect` | 1 | 863 Default Kill Effect
+22 | `death_effect` | 1 | 18375 Diretide Death Effect
+23 | `head_effect` | 1 | 18371 Pumpkin Head
+24 | `map_effect` | 4 | 18380 Diretide Shader Effect
+25 | `courier_effect` | 1 | 18372 Ghostly Courier Effect
+26 | `radiant_siege_creeps` | 4 | 12463 Woodland Warbands - Radiant Siege Creeps
+27 | `dire_siege_creeps` | 4 | 12464 Woodland Warbands - Dire Siege Creeps
+28 | `roshan` | 4 | 24876 Greevil Grief Roshan
+29 | `tormentor` | 3 | 29339 10th Anniversary Tormentor
+30 | `ancient` | 3 | 24119 Ancient Dragon King
+31 | `pet_effigy` | 6 | 34018 Poogie - Memorial Stripes
+
+### Hero slot totals
+
+Slot | Declared rows | Definitions | Of which all
+---|---:|---:|---:
+`ability1` | 1 | 23 | 0
+`ability2` | 5 | 54 | 0
+`ability3` | 7 | 68 | 0
+`ability3_persona_1` | 1 | 1 | 0
+`ability4` | 3 | 34 | 0
+`ability_effects_1` | 97 | 1 | 1
+`ability_effects_1_persona_1` | 2 | 1 | 1
+`ability_effects_2` | 87 | 1 | 1
+`ability_effects_2_persona_1` | 2 | 1 | 1
+`ability_effects_3` | 73 | 1 | 1
+`ability_effects_3_persona_1` | 2 | 1 | 1
+`ability_effects_4` | 81 | 1 | 1
+`ability_effects_4_persona_1` | 2 | 1 | 1
+`ability_effects_5` | 13 | 1 | 1
+`ability_effects_5_persona_1` | 0 | 1 | 1
+`ability_effects_6` | 8 | 1 | 1
+`ability_effects_6_persona_1` | 0 | 1 | 1
+`ability_effects_7` | 1 | 1 | 1
+`ability_effects_7_persona_1` | 0 | 1 | 1
+`ability_effects_8` | 1 | 1 | 1
+`ability_effects_8_persona_1` | 0 | 1 | 1
+`ability_effects_9` | 1 | 1 | 1
+`ability_effects_9_persona_1` | 0 | 1 | 1
+`ability_ultimate` | 5 | 71 | 0
+`ambient_effects` | 62 | 83 | 0
+`ambient_effects_persona_1` | 2 | 2 | 0
+`armor` | 35 | 500 | 0
+`armor_persona_1` | 7 | 36 | 0
+`arms` | 73 | 1235 | 0
+`arms_persona_1` | 8 | 17 | 0
+`back` | 75 | 1283 | 0
+`back_persona_1` | 11 | 16 | 0
+`belt` | 48 | 772 | 0
+`belt_persona_1` | 5 | 1 | 0
+`body_head` | 19 | 81 | 0
+`costume` | 24 | 51 | 0
+`gloves` | 2 | 38 | 0
+`head` | 121 | 2079 | 0
+`head_persona_1` | 17 | 45 | 0
+`hero_base` | 12 | 24 | 0
+`hero_effigy` | 128 | 1 | 1
+`hero_effigy_persona_1` | 17 | 1 | 1
+`legs` | 19 | 327 | 0
+`legs_persona_1` | 1 | 4 | 0
+`misc` | 23 | 263 | 0
+`misc_persona_1` | 4 | 8 | 0
+`mount` | 9 | 176 | 0
+`mount_persona_1` | 1 | 1 | 0
+`neck` | 10 | 168 | 0
+`neck_persona_1` | 3 | 2 | 0
+`offhand_weapon` | 25 | 504 | 0
+`offhand_weapon2` | 0 | 1 | 0
+`offhand_weapon_persona_1` | 3 | 16 | 0
+`persona_selector` | 17 | 34 | 0
+`shapeshift` | 1 | 13 | 0
+`shapeshift_persona_1` | 1 | 1 | 0
+`shoulder` | 72 | 1286 | 0
+`shoulder_persona_1` | 3 | 7 | 0
+`summon` | 19 | 84 | 0
+`summon_persona_1` | 2 | 5 | 0
+`tail` | 15 | 205 | 0
+`tail_persona_1` | 1 | 5 | 0
+`taunt` | 127 | 123 | 1
+`taunt_persona_1` | 17 | 2 | 1
+`voice` | 4 | 9 | 0
+`voice_persona_1` | 1 | 2 | 0
+`weapon` | 104 | 1974 | 0
+`weapon2` | 0 | 1 | 0
+`weapon_persona_1` | 13 | 32 | 0
+
+### Hero detail
+
+Each entry is `SlotIndex/SlotName=count`. Prepend `npc_dota_hero_` to the row key. Counts join an explicit hero key or `all=1` to a matching slot name. They include shared defaults, repeat shared definitions and retain gaps and repeated names. Zero means no match by this rule. The numbers are independent of hero ID.
+
+Hero | Declared slots and matching definitions
+---|---
+abaddon | 0/weapon=31 1/head=21 2/back=21 3/shoulder=21 4/mount=24 5/taunt=2 6/ambient_effects=1 7/ability_effects_1=1 8/ability_effects_2=1 9/ability_effects_3=1 10/ability_effects_4=1 11/hero_effigy=1
+abyssal_underlord | 0/weapon=9 1/head=9 2/armor=7 3/taunt=2 4/ambient_effects=1 5/body_head=1 6/ability_effects_1=1 7/ability_effects_2=1 8/ability_effects_3=1 9/ability_effects_4=1 10/hero_effigy=1
+alchemist | 0/weapon=25 1/shoulder=20 2/body_head=2 3/back=21 4/arms=24 5/neck=22 6/armor=23 7/offhand_weapon=20 8/head=2 9/taunt=2 10/costume=2 11/ability_effects_3=1 12/ability_effects_5=1 13/ability_effects_2=1 14/hero_effigy=1
+ancient_apparition | 0/head=13 1/shoulder=13 2/arms=13 3/tail=12 4/ambient_effects=1 5/taunt=2 6/ability_effects_1=1 7/ability_effects_2=1 8/ability_effects_3=1 9/ability_effects_4=1 10/hero_effigy=1
+antimage | 0/weapon=28 1/offhand_weapon=28 2/head=24 3/armor=26 4/arms=24 5/belt=23 6/shoulder=22 7/taunt=3 8/weapon_persona_1=11 9/offhand_weapon_persona_1=11 10/head_persona_1=11 11/armor_persona_1=11 12/taunt_persona_1=1 13/ability_effects_1=1 14/ability_effects_2=1 15/ability_effects_3=1 16/ability_effects_4=1 17/ability_effects_1_persona_1=1 18/ability_effects_2_persona_1=1 19/ability_effects_3_persona_1=1 20/ability_effects_4_persona_1=1 21/persona_selector=2 22/hero_effigy=1 23/hero_effigy_persona_1=1
+arc_warden | 0/arms=11 1/shoulder=12 2/back=11 3/head=12 4/taunt=2 5/ambient_effects=2 6/ability_effects_1=1 7/ability_effects_2=1 8/ability_effects_3=1 9/ability_effects_4=1 10/hero_effigy=1
+axe | 0/weapon=51 1/head=38 2/armor=35 3/belt=34 4/taunt=2 5/misc=24 6/summon=2 7/costume=2 8/ability_effects_1=1 9/ability_effects_2=1 10/ability_effects_3=1 11/ability_effects_4=1 12/hero_effigy=1 13/weapon_persona_1=1 14/head_persona_1=1 17/back_persona_1=1 19/taunt_persona_1=1 20/hero_effigy_persona_1=1 21/persona_selector=2
+bane | 0/taunt=2 1/head=9 2/shoulder=9 3/arms=8 4/back=8 5/ambient_effects=1 6/ability_effects_3=1 7/ability_effects_4=1 8/hero_effigy=1
+batrider | 0/weapon=0 1/head=15 2/shoulder=14 3/belt=14 4/mount=23 5/taunt=2 6/ability_effects_1=1 7/ability_effects_2=1 8/ability_effects_3=1 9/ability_effects_4=1 10/hero_effigy=1
+beastmaster | 0/weapon=18 1/head=17 2/shoulder=18 3/arms=16 4/belt=15 5/ability2=7 6/summon=10 7/taunt=2 8/ability_effects_1=1 9/ability_effects_4=1 10/hero_effigy=1
+bex | 0/ambient_effects=1 9/hero_effigy=1
+bloodseeker | 0/weapon=24 1/head=19 2/offhand_weapon=24 3/back=18 4/shoulder=17 5/arms=17 6/belt=16 7/taunt=2 8/costume=2 9/ability_effects_3=1 10/ability_effects_1=1 11/hero_effigy=1 12/ability_effects_4=1
+bounty_hunter | 0/weapon=22 1/head=21 2/shoulder=24 3/offhand_weapon=23 4/back=18 5/armor=19 6/arms=2 7/taunt=2 8/ability_effects_1=1 9/ability_effects_2=1 10/ability_effects_3=1 11/ability_effects_4=1 12/hero_effigy=1
+brewmaster | 0/weapon=19 1/offhand_weapon=18 2/head=11 3/shoulder=12 4/back=14 5/arms=13 6/taunt=2 7/ability_effects_1=1 8/hero_effigy=1
+bristleback | 0/weapon=12 1/head=13 2/back=13 3/neck=11 4/arms=11 5/summon=2 6/taunt=2 7/ambient_effects=1 8/ability_effects_1=1 9/ability_effects_2=1 10/ability_effects_4=1 11/ability_effects_3=1 12/hero_effigy=1 13/weapon_persona_1=1 14/head_persona_1=1 15/back_persona_1=1 18/taunt_persona_1=1 19/hero_effigy_persona_1=1 20/persona_selector=2
+broodmother | 0/head=22 1/body_head=1 2/back=24 3/legs=24 4/misc=20 5/taunt=2 6/ability1=23 7/ability_effects_2=1 8/ability_effects_1=1 9/ability_effects_3=1 10/ability_effects_4=1 11/ability_effects_5=1 12/ability_effects_6=1 12/hero_effigy=1
+centaur | 0/weapon=29 1/head=24 2/shoulder=24 3/belt=23 4/arms=21 5/back=21 6/tail=21 7/summon=2 8/taunt=2 9/costume=2 10/ability_effects_1=1 11/ability_effects_2=1 12/ability_effects_4=1 13/ability_effects_3=1 14/hero_effigy=1
+chaos_knight | 0/weapon=29 1/offhand_weapon=24 2/head=24 3/shoulder=21 4/mount=22 5/taunt=2 6/ability_effects_3=1 7/ability_effects_2=1 8/hero_effigy=1
+chen | 0/weapon=15 1/head=14 2/shoulder=14 3/arms=14 4/mount=15 5/misc=4 6/taunt=2 7/ambient_effects=1 8/hero_effigy=1
+clinkz | 0/weapon=21 1/body_head=1 2/head=15 3/gloves=15 4/back=16 5/shoulder=15 6/summon=4 7/taunt=2 8/ambient_effects=1 9/ability_effects_4=1 10/ability_effects_2=1 11/hero_effigy=1
+crystal_maiden | 0/weapon=31 1/back=24 2/arms=23 3/shoulder=24 4/head=28 5/taunt=3 6/ambient_effects=1 7/ability_effects_1=1 8/ability_effects_2=1 9/ability_effects_3=1 10/ability_effects_4=1 11/head_persona_1=5 12/tail_persona_1=5 13/armor_persona_1=5 14/misc_persona_1=5 15/taunt_persona_1=1 16/ambient_effects_persona_1=1 17/summon_persona_1=2 18/persona_selector=2 19/hero_effigy=1 20/hero_effigy_persona_1=1
+dark_seer | 0/weapon=0 1/head=14 2/arms=14 3/belt=12 4/shoulder=13 5/back=12 6/taunt=2 7/ambient_effects=1 8/ability_effects_2=1 9/ability_effects_4=1 10/hero_effigy=1
+dark_willow | 1/head=16 2/armor=14 3/back=14 4/offhand_weapon=16 5/belt=15 6/taunt=2 7/ambient_effects=1 8/costume=2 9/ability_effects_1=1 10/ability_effects_2=1 11/ability_effects_3=1 12/ability_effects_4=1 13/hero_effigy=1
+dawnbreaker | 0/head=9 1/arms=9 2/armor=9 3/weapon=9 4/taunt=2 5/hero_effigy=1
+dazzle | 0/weapon=17 1/arms=14 2/back=16 3/legs=14 4/misc=16 5/taunt=1 6/costume=2 7/ability_effects_1=1 8/ability_effects_2=1 9/ability_effects_3=1 10/hero_effigy=1
+death_prophet | 0/head=38 1/legs=35 2/body_head=1 3/armor=33 4/belt=33 5/misc=17 6/ability_ultimate=31 7/taunt=2 8/ambient_effects=1 9/costume=0 10/ability_effects_1=1 11/ability_effects_2=1 12/ability_effects_3=1 13/ability_effects_4=1 14/hero_effigy=1
+disruptor | 0/weapon=22 1/head=19 2/shoulder=19 3/back=21 4/arms=19 5/legs=25 6/taunt=1 7/ambient_effects=1 8/ability_effects_1=1 9/ability_effects_3=1 10/ability_effects_4=1 11/hero_effigy=1
+doom_bringer | 0/weapon=33 1/head=22 2/arms=22 3/shoulder=21 4/back=21 5/belt=21 6/tail=21 7/taunt=2 8/ability_effects_1=1 9/ability_effects_3=1 10/hero_effigy=1
+dragon_knight | 0/weapon=33 1/head=27 2/offhand_weapon=29 3/back=25 4/shoulder=26 5/arms=26 6/shapeshift=13 7/taunt=1 8/head_persona_1=2 9/armor_persona_1=2 10/weapon_persona_1=2 11/shapeshift_persona_1=1 12/taunt_persona_1=1 13/ability_effects_2=1 14/persona_selector=2 15/hero_effigy=1 16/hero_effigy_persona_1=1
+drow_ranger | 0/weapon=43 1/back=36 2/arms=31 3/shoulder=30 4/legs=31 5/head=39 6/misc=30 7/taunt=3 8/costume=2 9/ability_effects_2=1 10/ability_effects_4=1 11/ability_effects_1=1 12/hero_base=2 13/hero_effigy=1
+earth_spirit | 0/weapon=13 1/neck=10 2/head=10 3/belt=10 4/arms=9 5/body_head=1 6/ability4=6 7/taunt=2 8/ambient_effects=1 9/ability_effects_2=1 10/hero_effigy=1
+earthshaker | 0/weapon=27 1/head=23 2/arms=22 3/belt=21 4/summon=2 5/taunt=2 6/ability_effects_1=1 7/ability_effects_2=1 8/ability_effects_3=1 9/ability_effects_4=1 10/hero_base=2 11/hero_effigy=1
+elder_titan | 0/weapon=11 1/head=8 2/back=9 3/shoulder=8 4/arms=8 5/taunt=2 7/summon=0 8/ability_effects_1=1 9/ability_effects_4=1 10/hero_effigy=1
+ember_spirit | 0/weapon=19 1/offhand_weapon=19 2/head=19 3/shoulder=17 4/arms=16 5/belt=16 6/taunt=2 7/ability_effects_3=1 8/hero_effigy=1
+enchantress | 0/weapon=16 1/head=17 2/belt=16 3/neck=16 4/arms=14 5/taunt=2 6/costume=2 7/ability_effects_1=1 8/ability_effects_3=1 9/ability_effects_4=1 10/hero_effigy=1
+enigma | 0/weapon=0 1/head=12 2/arms=13 3/armor=12 4/ability2=11 5/taunt=2 6/ambient_effects=1 7/ability_effects_4=1 8/hero_effigy=1
+faceless_void | 0/weapon=24 1/arms=19 2/body_head=19 3/belt=16 4/shoulder=18 5/taunt=2 6/ability_effects_2=1 7/ability_effects_4=1 8/ability_effects_1=1 9/hero_effigy=1
+furion | 0/weapon=33 1/head=24 2/back=23 3/neck=21 4/shoulder=23 5/arms=21 6/taunt=4 7/ability3=20 8/ability_effects_4=1 9/ability_effects_2=1 10/hero_effigy=1
+grimstroke | 0/weapon=8 2/belt=7 3/armor=7 4/head=8 5/taunt=2 6/ambient_effects=0 7/ability_effects_1=1 8/ability_effects_4=1 8/hero_effigy=1
+gyrocopter | 0/weapon=20 1/head=18 2/back=17 4/misc=17 5/offhand_weapon=20 6/body_head=1 7/taunt=2 8/ambient_effects=1 9/ability_effects_1=1 10/ability_effects_2=1 11/ability_effects_3=1 12/ability_effects_4=1 13/hero_effigy=1 14/ability3=3
+hoodwink | 0/back=7 1/armor=7 2/tail=7 3/weapon=9 4/taunt=3 5/ambient_effects=0 6/ability_effects_3=1 7/ability_effects_4=1 8/hero_effigy=1
+huskar | 0/weapon=19 1/head=19 2/offhand_weapon=16 3/arms=16 4/shoulder=17 5/taunt=1 6/ability_effects_1=1 7/ability_effects_2=1 8/ability_effects_3=1 9/ability_effects_4=1 10/hero_effigy=1
+invoker | 0/head=26 1/shoulder=25 2/body_head=1 3/back=23 4/arms=24 5/summon=15 6/belt=17 7/taunt=2 8/head_persona_1=7 9/shoulder_persona_1=6 10/back_persona_1=6 11/arms_persona_1=6 12/summon_persona_1=3 13/armor_persona_1=6 14/taunt_persona_1=2 15/voice_persona_1=2 16/ability_effects_1=1 17/ability_effects_2=1 18/ability_effects_3=1 19/ability_effects_4=1 20/ability_effects_5=1 21/ability_effects_6=1 22/ability_effects_7=1 23/ability_effects_8=1 24/ability_effects_9=1 25/persona_selector=2 26/hero_effigy=1 27/hero_effigy_persona_1=1
+jakiro | 0/head=9 1/body_head=9 2/back=9 3/tail=8 4/ambient_effects=1 5/taunt=2 6/ability_effects_1=1 7/ability_effects_2=1 8/ability_effects_4=1 9/hero_effigy=1
+juggernaut | 0/weapon=41 1/head=32 2/arms=26 3/back=27 4/legs=21 5/taunt=3 6/ability2=14 7/summon=2 8/voice=2 9/ability_effects_1=1 10/ability_effects_4=1 11/hero_base=2 12/hero_effigy=1
+keeper_of_the_light | 0/weapon=27 1/head=13 2/belt=12 3/mount=16 4/taunt=2 5/ambient_effects=1 6/ability_effects_1=1 7/ability_effects_2=1 8/hero_effigy=1
+kez | 0/head=1 1/shoulder=1 2/belt=1 3/weapon=1 4/offhand_weapon=1 5/taunt=1 6/hero_effigy=1
+kunkka | 0/weapon=29 1/head=24 2/legs=21 3/gloves=23 4/back=18 5/shoulder=20 6/neck=18 7/belt=18 8/taunt=2 9/ability_effects_1=1 10/ability_effects_4=1 11/ability_effects_2=1 12/ability_effects_3=1 13/hero_effigy=1
+largo | 0/weapon=1 1/head=1 2/shoulder=1 3/legs=1 4/ability2=0 5/taunt=1 6/hero_effigy=1 7/ambient_effects=1
+legion_commander | 0/weapon=33 1/head=31 2/back=31 3/shoulder=29 4/arms=29 5/legs=17 6/taunt=2 7/summon=2 8/costume=2 9/ability_effects_1=1 10/ability_effects_2=1 11/ability_effects_3=1 12/ability_effects_4=1 13/ability_effects_5=1 14/hero_effigy=1 15/weapon_persona_1=1 16/head_persona_1=1 19/back_persona_1=1 21/misc_persona_1=1 22/taunt_persona_1=1 23/hero_effigy_persona_1=1 24/hero_base=2 25/persona_selector=2
+leshrac | 0/misc=11 1/head=14 2/back=11 3/tail=11 4/weapon=9 5/taunt=2 6/ambient_effects=1 7/ability_effects_1=1 8/ability_effects_2=1 9/hero_effigy=1
+lich | 0/neck=19 1/arms=19 2/belt=18 3/back=18 4/head=15 5/taunt=2 6/ambient_effects=1 7/ability_effects_1=1 8/ability_effects_3=1 9/ability_effects_4=1 10/hero_effigy=1 11/neck_persona_1=1 12/arms_persona_1=1 13/belt_persona_1=0 14/back_persona_1=0 15/head_persona_1=1 16/misc_persona_1=1 17/taunt_persona_1=1 18/hero_effigy_persona_1=1 19/weapon_persona_1=1 20/ability_effects_1=1 21/ability_effects_3=1 22/ability_effects_4=1 23/persona_selector=2
+life_stealer | 0/weapon=0 1/head=13 2/back=13 3/arms=14 4/belt=12 5/taunt=2 6/ambient_effects=1 7/costume=2 8/ability_effects_1=1 9/ability_effects_3=1 10/ability_effects_4=1 11/hero_effigy=1 12/head_persona_1=1 13/back_persona_1=1 14/arms_persona_1=1 15/belt_persona_1=0 16/neck_persona_1=0 17/taunt_persona_1=1 18/hero_effigy_persona_1=1 19/persona_selector=2
+lina | 0/head=30 1/neck=26 2/arms=25 3/belt=28 4/taunt=2 5/ambient_effects=1 6/ability_effects_2=1 7/ability_effects_4=1 8/hero_effigy=1
+lion | 0/weapon=15 1/head=13 2/arms=17 3/back=16 4/shoulder=12 5/taunt=2 6/ability_effects_1=1 7/ability_effects_2=1 8/ability_effects_3=1 9/ability_effects_4=1 10/hero_effigy=1
+lone_druid | 0/head=7 1/shoulder=10 2/arms=9 3/back=9 4/ability_ultimate=8 5/summon=8 6/weapon=11 7/taunt=1 8/ability_effects_1=1 9/ability_effects_2=1 10/hero_effigy=1
+luna | 0/weapon=31 1/head=31 2/offhand_weapon=30 3/shoulder=28 4/mount=29 5/taunt=3 6/costume=2 7/ability_effects_2=1 8/ability_effects_1=1 9/hero_effigy=1
+lycan | 0/head=13 1/shoulder=13 2/armor=12 3/weapon=12 4/belt=12 5/ability4=13 6/summon=12 7/body_head=1 8/taunt=1 9/ability_effects_2=1 10/hero_effigy=1
+magnataur | 0/weapon=16 1/misc=16 2/head=17 3/belt=15 4/arms=15 5/taunt=2 6/costume=2 7/ability_effects_4=1 8/ability_effects_1=1 9/hero_effigy=1
+marci | 0/head=10 1/armor=10 2/shoulder=10 3/back=10 4/taunt=3 5/summon=2 6/ability_effects_1=1 7/ability_effects_2=1 8/ability_effects_3=1 9/ability_effects_4=1 10/ability_effects_5=1 11/hero_effigy=1
+mars | 0/head=1 1/armor=12 2/legs=12 3/weapon=13 4/offhand_weapon=13 5/taunt=2 6/costume=2 7/ability_effects_1=1 8/ability_effects_2=1 9/hero_effigy=1
+medusa | 0/weapon=14 1/tail=14 2/head=12 3/arms=12 4/armor=13 5/taunt=2 6/ambient_effects=1 7/ability_effects_2=1 8/ability_effects_3=1 9/hero_effigy=1
+meepo | 0/weapon=15 1/head=17 2/shoulder=15 3/back=18 4/arms=14 5/tail=12 6/taunt=2 7/costume=2 8/ability_effects_2=1 9/ability_effects_1=1 10/hero_effigy=1
+mirana | 0/weapon=19 1/head=21 2/arms=17 3/back=17 4/shoulder=17 5/mount=24 6/misc=17 7/taunt=2 8/weapon_persona_1=1 9/head_persona_1=1 10/armor_persona_1=3 11/back_persona_1=3 12/mount_persona_1=1 13/taunt_persona_1=1 14/ability_effects_1=1 15/ability_effects_2=1 16/ability_effects_3=1 17/ability_effects_4=1 18/persona_selector=2 19/hero_effigy=1 20/hero_effigy_persona_1=1
+monkey_king | 0/weapon=15 1/head=12 2/armor=11 3/shoulder=11 4/taunt=2 5/ability_effects_1=1 6/ability_effects_4=1 7/hero_base=2 8/hero_effigy=1
+morphling | 0/head=19 1/shoulder=17 2/back=14 3/arms=18 4/misc=9 5/taunt=2 6/ambient_effects=1 7/ability_effects_1=1 8/ability_effects_2=1 9/hero_effigy=1 10/head_persona_1=0 13/arms_persona_1=1 15/taunt_persona_1=1 16/neck_persona_1=1 17/hero_effigy_persona_1=1 18/persona_selector=2
+muerta | 0/head=4 1/back=4 2/armor=4 3/weapon=4 4/ability_ultimate=4 5/taunt=1 6/hero_effigy=1
+naga_siren | 0/weapon=24 1/head=23 2/armor=22 3/legs=22 4/offhand_weapon=24 5/taunt=1 6/ambient_effects=1 7/costume=2 8/ability_effects_3=1 9/ability_effects_4=1 10/hero_effigy=1
+necrolyte | 0/head=20 1/body_head=20 2/shoulder=20 3/legs=9 4/weapon=25 5/taunt=1 6/ambient_effects=1 7/ability_effects_1=1 8/ability_effects_2=1 9/ability_effects_3=1 10/ability_effects_4=1 11/hero_effigy=1
+nevermore | 0/weapon=0 1/shoulder=14 2/arms=15 3/head=14 4/misc=0 5/hero_base=2 6/taunt=2 7/ambient_effects=1 8/hero_effigy=1
+night_stalker | 0/weapon=0 1/head=13 2/back=13 3/arms=16 4/legs=13 5/tail=12 6/taunt=2 7/ability_effects_2=1 8/ability_effects_1=1 9/hero_effigy=1
+nyx_assassin | 0/weapon=29 1/head=26 2/back=29 3/misc=22 4/taunt=1 5/ability_effects_1=1 6/ability_effects_2=1 7/ability_effects_3=1 8/ability_effects_4=1 9/ability_effects_5=1 11/ability_effects_6=1 12/hero_effigy=1 13/hero_base=2
+obsidian_destroyer | 0/weapon=15 1/back=10 2/head=9 3/armor=9 4/taunt=2 5/body_head=1 6/ambient_effects=1 7/ability_effects_2=1 8/ability_effects_4=1 9/hero_effigy=1
+ogre_magi | 0/weapon=15 1/back=12 2/head=12 3/belt=13 4/arms=11 5/taunt=2 6/ambient_effects=1 7/voice=2 8/ability_effects_3=1 9/ability_effects_4=1 10/hero_base=2 11/hero_effigy=1
+omniknight | 0/weapon=29 1/head=17 2/shoulder=18 3/arms=16 4/back=15 5/body_head=1 6/taunt=2 7/misc=3 8/ability_effects_1=1 9/ability_effects_3=1 10/ability_effects_4=1 11/ability_effects_2=1 12/hero_effigy=1
+oracle | 0/weapon=13 1/head=13 2/armor=12 3/back=12 4/taunt=2 5/ambient_effects=1 6/ability_effects_1=1 7/ability_effects_2=1 8/ability_effects_3=1 9/ability_effects_4=1 10/ability_effects_5=1 11/ability_effects_6=1 12/hero_effigy=1 13/costume=0 14/weapon_persona_1=1 15/head_persona_1=1 17/back_persona_1=1 18/taunt_persona_1=1 19/hero_effigy_persona_1=1 20/persona_selector=2
+pangolier | 0/weapon=8 1/head=9 2/armor=8 3/offhand_weapon=8 4/taunt=2 5/ambient_effects=0 6/ability_effects_1=1 7/ability_effects_2=1 8/hero_effigy=1
+phantom_assassin | 0/weapon=38 1/head=25 2/shoulder=26 3/back=24 4/belt=23 5/taunt=2 6/ability_effects_1=1 7/ability_effects_3=1 8/head_persona_1=4 9/armor_persona_1=4 10/legs_persona_1=4 11/weapon_persona_1=4 12/taunt_persona_1=1 13/persona_selector=2 14/hero_effigy=1 15/hero_effigy_persona_1=1
+phantom_lancer | 0/weapon=34 1/head=12 2/shoulder=19 3/arms=18 4/belt=18 5/taunt=2 6/body_head=1 7/ability_effects_1=1 8/ability_effects_2=1 9/ability_effects_3=1 10/ability_effects_4=1 11/hero_effigy=1
+phoenix | 0/head=11 1/back=12 2/taunt=3 3/ambient_effects=1 4/ability_ultimate=10 5/ability_effects_1=1 6/ability_effects_2=1 7/ability_effects_3=1 8/ability_effects_4=1 9/hero_effigy=1
+primal_beast | 0/head=11 1/arms=10 2/back=10 3/legs=10 4/taunt=2 5/ability_effects_1=1 6/ability_effects_2=1 7/ability_effects_3=1 8/ability_effects_4=1 9/ability_effects_5=1 10/ability_effects_6=1 11/hero_effigy=1
+puck | 1/head=16 2/tail=17 3/back=18 4/taunt=1 5/ambient_effects=1 6/ability_effects_1=1 7/ability_effects_4=1 8/hero_effigy=1
+pudge | 0/weapon=47 1/head=31 2/offhand_weapon=35 3/arms=31 4/shoulder=32 5/back=32 6/taunt=4 7/belt=28 8/ambient_effects=1 9/weapon_persona_1=6 10/offhand_weapon_persona_1=5 11/head_persona_1=6 12/armor_persona_1=5 13/arms_persona_1=6 14/ambient_effects_persona_1=1 15/taunt_persona_1=1 16/costume=2 17/ability_effects_1=1 18/ability_effects_2=1 19/ability_effects_3=1 20/ability_effects_4=1 21/ability_effects_1_persona_1=1 22/ability_effects_2_persona_1=1 23/ability_effects_3_persona_1=1 24/ability_effects_4_persona_1=1 25/hero_base=2 26/persona_selector=2 27/hero_effigy=1 28/hero_effigy_persona_1=1
+pugna | 0/weapon=10 1/back=9 2/head=13 3/belt=9 4/arms=10 5/shoulder=9 6/ability3=11 7/taunt=2 8/ambient_effects=1 9/ability_effects_1=1 10/ability_effects_4=1 11/hero_effigy=1 11/weapon_persona_1=1 12/back_persona_1=0 13/head_persona_1=1 14/belt_persona_1=0 15/arms_persona_1=1 16/shoulder_persona_1=0 17/ability3_persona_1=1 18/misc_persona_1=1 19/taunt_persona_1=1 20/hero_effigy_persona_1=1 21/persona_selector=2
+queenofpain | 0/weapon=26 1/head=23 2/back=26 3/shoulder=23 4/legs=6 5/taunt=2 6/ability_effects_1=1 7/ability_effects_2=1 8/ability_effects_3=1 9/ability_effects_4=1 10/hero_effigy=1
+rattletrap | 0/weapon=28 1/head=29 2/armor=26 3/misc=27 4/ability2=21 5/taunt=2 6/costume=2 7/ability_effects_3=1 8/ability_effects_4=1 9/hero_effigy=1
+razor | 0/weapon=17 1/head=19 2/armor=16 3/arms=16 4/belt=16 5/taunt=2 6/ambient_effects=1 7/ability_effects_1=1 8/ability_effects_2=1 9/hero_effigy=1
+riki | 0/weapon=23 1/offhand_weapon=22 2/head=20 3/shoulder=20 4/arms=16 5/tail=16 6/taunt=2 7/summon=2 8/ability_effects_1=1 9/ability_effects_2=1 10/ability_effects_3=1 11/hero_effigy=1
+ringmaster | 0/head=6 1/armor=5 2/belt=5 3/weapon=5 4/taunt=1 5/ambient_effects=0 6/hero_effigy=1 7/ability_effects_1=1 8/ability_effects_2=1 9/ability_effects_3=1 10/ability_effects_4=1
+rubick | 0/weapon=31 1/shoulder=25 2/back=28 3/head=24 4/taunt=2 5/ambient_effects=1 6/voice=2 7/ability_effects_1=1 8/ability_effects_2=1 9/hero_effigy=1
+sand_king | 0/body_head=16 1/shoulder=16 2/legs=15 3/arms=18 4/back=19 5/taunt=2 6/ability_effects_3=1 7/ability_effects_1=1 8/hero_effigy=1
+shadow_demon | 0/weapon=0 1/back=13 2/belt=10 3/armor=10 4/tail=10 5/taunt=1 6/ambient_effects=1 7/ability_effects_1=1 8/ability_effects_3=1 9/hero_effigy=1
+shadow_shaman | 0/head=20 1/arms=16 2/belt=18 3/weapon=19 4/offhand_weapon=19 5/body_head=1 6/summon=14 7/taunt=2 8/ability_effects_1=1 9/ability_effects_2=1 10/ability_effects_3=1 11/ability_effects_4=1 12/hero_effigy=1
+shredder | 0/offhand_weapon=20 1/weapon=18 2/head=17 3/shoulder=17 4/back=17 5/armor=17 6/belt=1 7/taunt=1 8/ambient_effects=1 9/ability_effects_2=1 10/ability_effects_4=1 11/hero_effigy=1
+silencer | 0/weapon=21 1/offhand_weapon=19 2/head=18 3/shoulder=16 4/arms=16 5/belt=16 6/taunt=1 7/ability_effects_1=1 8/ability_effects_2=1 9/ability_effects_3=1 10/hero_effigy=1
+skeleton_king | 0/weapon=37 1/head=22 2/back=22 3/shoulder=22 4/arms=24 5/taunt=3 6/misc=1 7/armor=18 8/ability_effects_1=1 9/ability_effects_3=1 10/ability_effects_2=1 11/hero_effigy=1
+skywrath_mage | 0/weapon=29 1/head=23 2/back=25 3/belt=20 4/shoulder=20 5/arms=20 6/taunt=2 7/costume=2 8/ability_effects_1=1 9/ability_effects_4=1 10/hero_effigy=1
+slardar | 0/weapon=18 1/head=12 2/back=13 3/arms=11 4/misc=0 5/ambient_effects=1 6/taunt=2 7/costume=2 8/ability_effects_1=1 9/ability_effects_2=1 10/ability_effects_4=1 11/hero_effigy=1
+slark | 0/weapon=27 1/head=14 2/arms=12 3/back=13 4/shoulder=12 5/summon=2 6/taunt=2 7/ambient_effects=1 8/ability_effects_1=1 9/ability_effects_2=1 10/ability_effects_4=1 11/hero_effigy=1
+snapfire | 0/head=9 1/costume=9 2/armor=9 3/mount=9 4/weapon=9 5/taunt=2 6/ambient_effects=0 7/ability_effects_3=1 8/ability_effects_4=1 9/hero_effigy=1
+sniper | 0/weapon=34 1/head=29 2/shoulder=26 3/arms=27 4/back=32 5/taunt=2 6/ability_effects_1=1 7/ability_effects_2=1 8/ability_effects_4=1 9/hero_effigy=1
+spectre | 0/head=17 1/shoulder=18 2/belt=16 3/misc=14 4/weapon=20 5/voice=3 6/taunt=2 7/ambient_effects=1 8/ability_effects_1=1 9/hero_effigy=1
+spirit_breaker | 0/weapon=24 1/head=25 2/shoulder=22 3/body_head=1 4/tail=20 5/arms=22 6/belt=22 7/taunt=2 8/ability_effects_3=1 9/ability_effects_1=1 10/hero_effigy=1
+storm_spirit | 0/head=21 1/armor=15 3/arms=17 5/misc=0 5/ability_effects_3=1 6/taunt=2 6/ability_effects_4=1 7/hero_effigy=1
+sven | 0/weapon=46 1/head=29 2/belt=27 3/arms=26 4/shoulder=28 5/taunt=1 6/back=24 7/summon=2 8/ability_effects_2=1 9/ability_effects_4=1 10/ability_effects_3=1 11/hero_effigy=1 13/weapon_persona_1=1 14/head_persona_1=1 15/belt_persona_1=1 16/arms_persona_1=0 17/shoulder_persona_1=1 18/back_persona_1=1 19/taunt_persona_1=1 20/hero_effigy_persona_1=1 21/persona_selector=2
+techies | 0/weapon=13 1/head=14 2/back=14 3/shoulder=14 4/arms=11 5/mount=14 6/belt=11 7/misc=4 8/taunt=3 9/ability_effects_2=1 10/ability_effects_3=1 11/ability_effects_4=1 12/ability_effects_1=1 13/hero_effigy=1 14/ability_effects_5=1
+templar_assassin | 0/weapon=9 1/head=34 2/shoulder=29 3/armor=27 4/taunt=2 5/ambient_effects=1 6/ability_effects_1=1 7/ability_effects_2=1 8/ability_effects_3=1 9/ability_effects_4=1 10/hero_effigy=1
+terrorblade | 0/weapon=9 1/back=9 2/armor=8 3/head=9 4/ability3=8 5/taunt=1 6/ambient_effects=1 7/ability_effects_1=1 8/ability_effects_2=1 9/ability_effects_3=1 10/ability_effects_4=1 11/ability_effects_5=1 11/ability_effects_6=1 13/hero_base=2 14/hero_effigy=1
+tidehunter | 0/weapon=22 1/offhand_weapon=19 2/belt=14 3/arms=15 4/head=22 5/back=19 6/taunt=5 7/costume=2 8/ability_effects_1=1 9/ability_effects_4=1 10/hero_base=2 11/hero_effigy=1 12/weapon_persona_1=1 13/offhand_weapon_persona_1=0 14/belt_persona_1=0 15/arms_persona_1=1 16/head_persona_1=1 17/back_persona_1=1 18/taunt_persona_1=1 19/hero_effigy_persona_1=1 20/persona_selector=2
+tinker | 0/weapon=8 1/offhand_weapon=7 2/body_head=1 3/head=8 4/back=7 5/shoulder=7 6/taunt=2 7/ambient_effects=1 8/misc=2 9/ability_effects_1=1 10/ability_effects_2=1 11/ability_effects_5=1 12/hero_effigy=1
+tiny | 0/weapon=12 1/shoulder=12 2/belt=12 3/neck=12 5/back=12 6/taunt=2 7/ambient_effects=1 8/ability_effects_1=1 9/ability_effects_2=1 10/ability_effects_3=1 11/ability_effects_4=1 12/hero_effigy=1
+treant | 0/weapon=0 1/head=22 2/shoulder=23 3/arms=21 4/legs=21 5/taunt=1 6/costume=2 7/ability_effects_1=1 8/ability_effects_3=1 9/ability_effects_4=1 10/ability_effects_2=1 11/ability_effects_5=1 12/ability_effects_6=1 13/hero_effigy=1
+troll_warlord | 0/weapon=8 1/head=7 2/armor=7 3/shoulder=7 4/taunt=2 5/ability_effects_1=1 6/ability_effects_2=1 7/hero_effigy=1
+tusk | 0/weapon=16 1/head=13 2/back=15 3/neck=13 4/shoulder=13 5/arms=19 6/ability3=6 7/taunt=2 8/ambient_effects=1 9/ability_effects_1=1 10/ability_effects_2=1 11/ability_effects_3=1 12/ability_effects_4=1 13/hero_effigy=1
+undying | 0/head=18 1/armor=17 2/arms=17 3/ability3=5 4/ability4=15 5/taunt=2 6/ambient_effects=1 7/ability_effects_1=1 8/ability_effects_2=1 9/ability_effects_3=1 10/ability_effects_4=1 11/hero_effigy=1
+ursa | 0/weapon=6 1/arms=18 2/belt=17 3/back=18 4/taunt=2 5/head=17 6/ability_effects_1=1 7/hero_effigy=1
+vengefulspirit | 0/weapon=22 1/head=21 2/shoulder=21 3/legs=19 4/taunt=2 5/ambient_effects=1 6/ability_effects_1=1 7/ability_effects_2=1 8/hero_effigy=1
+venomancer | 0/shoulder=14 1/head=14 2/tail=14 3/arms=14 4/misc=0 5/taunt=3 6/ability3=15 7/ambient_effects=1 8/ability_effects_1=1 9/ability_effects_2=1 10/ability_effects_4=1 11/ability_effects_5=1 12/hero_effigy=1
+viper | 0/head=12 1/back=10 2/tail=10 3/taunt=1 4/ambient_effects=1 5/ability_effects_1=1 6/ability_effects_2=1 7/hero_effigy=1
+visage | 0/summon=9 1/head=8 2/armor=8 3/taunt=1 4/ambient_effects=1 5/ability_effects_4=1 6/hero_effigy=1
+void_spirit | 0/weapon=7 1/armor=7 2/head=7 3/belt=6 5/taunt=2 6/ambient_effects=1 7/ability_effects_4=1 8/hero_effigy=1
+warlock | 0/weapon=19 1/head=14 2/arms=14 3/back=13 4/ability_ultimate=18 5/offhand_weapon=19 6/shoulder=14 7/belt=13 8/taunt=1 9/ability_effects_1=1 9/ability_effects_3=1 10/ability_effects_2=1 12/hero_effigy=1
+weaver | 0/head=13 1/legs=11 2/arms=12 3/back=12 4/misc=9 5/taunt=2 6/ability_effects_1=1 7/ability_effects_2=1 8/hero_effigy=1
+windrunner | 0/weapon=34 1/head=32 2/back=26 3/shoulder=27 4/offhand_weapon=26 5/taunt=2 6/ability_effects_1=1 7/ability_effects_2=1 8/ability_effects_3=1 9/hero_base=2 10/hero_effigy=1
+winter_wyvern | 0/weapon=0 1/head=13 2/back=13 3/taunt=2 4/ambient_effects=1 5/ability_effects_3=1 6/hero_effigy=1 7/ability_effects_2=1
+wisp | 0/head=4 1/taunt=2 2/ambient_effects=1 3/ability_effects_1=1 4/ability_effects_2=1 5/ability_effects_6=1 6/hero_effigy=1
+witch_doctor | 0/weapon=28 1/head=30 2/belt=21 3/shoulder=21 4/back=24 5/summon=9 6/taunt=2 7/ability_effects_1=1 8/ability_effects_2=1 9/ability_effects_3=1 10/hero_effigy=1
+zuus | 0/weapon=2 1/head=12 2/taunt=2 3/ambient_effects=1 4/arms=13 5/belt=11 6/back=15 7/ability_effects_1=1 8/ability_effects_2=1 9/ability_effects_3=1 10/hero_effigy=1
